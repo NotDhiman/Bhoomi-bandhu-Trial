@@ -2,68 +2,69 @@ import React from "react";
 import { Link } from "react-router-dom";
 import { Sprout, ArrowRight, Globe, Compass, CheckCircle2 } from "lucide-react";
 import heroFarmland from "../assets/images/hero_farmland.webp";
-import { SUPPORTED_LANGUAGES } from "../i18n/translations";
+import { SUPPORTED_LANGUAGES, type TranslationKey } from "../i18n/translations";
 import { useLanguage } from "../context/LanguageContext";
 import { usePageMeta } from "../utils/seo";
 
 // ─── Service card data ───────────────────────────────────────────────────────
 
-const SERVICES = [
+const SERVICES: Array<{
+  emoji: string;
+  titleKey: TranslationKey;
+  descKey: TranslationKey;
+  href: string;
+  bg: string;
+  accent: string;
+}> = [
   {
     emoji: "📋",
-    title: "Government Schemes",
-    description:
-      "Check your eligibility for PM-KISAN, crop insurance & more in 4 easy steps.",
+    titleKey: "landing.serviceSchemesTitle",
+    descKey: "landing.serviceSchemesDesc",
     href: "/schemes",
     bg: "#EAF4EE",
     accent: "#2D6A4F",
   },
   {
     emoji: "🌱",
-    title: "Crop Advisor",
-    description:
-      "Get personalised sowing advice based on your soil, season & district.",
+    titleKey: "landing.serviceCropTitle",
+    descKey: "landing.serviceCropDesc",
     href: "/crop-advisor",
     bg: "#FFF7ED",
     accent: "#B86E00",
   },
   {
     emoji: "🏭",
-    title: "Warehouses",
-    description:
-      "Find nearby godowns & cold storage with live availability & rates.",
+    titleKey: "landing.serviceWarehouseTitle",
+    descKey: "landing.serviceWarehouseDesc",
     href: "/warehouses",
     bg: "#EEF2FF",
     accent: "#4338CA",
   },
   {
     emoji: "🛡️",
-    title: "Crop Insurance",
-    description:
-      "Understand PMFBY, file claims & track payouts — in your language.",
+    titleKey: "landing.serviceInsuranceTitle",
+    descKey: "landing.serviceInsuranceDesc",
     href: "/insurance",
     bg: "#FEF2F2",
     accent: "#B91C1C",
   },
   {
     emoji: "💰",
-    title: "Kisan Loans",
-    description:
-      "Compare Kisan Credit Card rates & apply for farm loans near you.",
+    titleKey: "landing.serviceLoansTitle",
+    descKey: "landing.serviceLoansDesc",
     href: "/loans",
     bg: "#F0FDF4",
     accent: "#15803D",
   },
   {
     emoji: "🧘",
-    title: "Well-Being",
-    description:
-      "Free counselling, stress support & mental health resources for farmers.",
+    titleKey: "landing.serviceWellbeingTitle",
+    descKey: "landing.serviceWellbeingDesc",
     href: "/wellbeing",
     bg: "#FDF4FF",
     accent: "#7E22CE",
   },
-] as const;
+];
 
 // ─── Component ───────────────────────────────────────────────────────────────
 
@@ -75,10 +76,10 @@ export function LandingPage() {
     canonicalPath: "/",
   });
 
-  const { language, setLanguage } = useLanguage();
+  const { language, setLanguage, t } = useLanguage();
 
   return (
-    <div className="min-h-screen bg-[#FAF8F3] text-[#1B2A20] flex flex-col">
+    <div className="min-h-screen bg-[#FAF8F5] text-[#1B2A20] flex flex-col">
       {/* ── Full-bleed full-screen Hero with vivid aerial farmland background ── */}
       <section
         aria-label="Hero"
@@ -138,19 +139,19 @@ export function LandingPage() {
                   href="#services"
                   className="hover:text-[#2D6A4F] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D6A4F] rounded-full px-2 py-1"
                 >
-                  Services
+                  {t("landing.navServices")}
                 </a>
                 <a
                   href="#how-it-works"
                   className="hover:text-[#2D6A4F] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D6A4F] rounded-full px-2 py-1"
                 >
-                  How It Works
+                  {t("landing.navHowItWorks")}
                 </a>
                 <Link
                   to="/schemes"
                   className="hover:text-[#2D6A4F] transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D6A4F] rounded-full px-2 py-1"
                 >
-                  Schemes
+                  {t("landing.navSchemes")}
                 </Link>
               </div>
 
@@ -165,7 +166,7 @@ export function LandingPage() {
                     focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#C85A32]
                   "
                 >
-                  Log In
+                  {t("landing.login")}
                 </Link>
                 <Link
                   to="/auth?mode=register"
@@ -177,7 +178,7 @@ export function LandingPage() {
                     focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D6A4F]
                   "
                 >
-                  Register
+                  {t("landing.register")}
                 </Link>
               </div>
             </nav>
@@ -185,17 +186,17 @@ export function LandingPage() {
 
           {/* ── Centered hero headline & CTAs ── */}
           <div className="my-auto py-10 sm:py-14 px-2 text-center max-w-3xl mx-auto">
-            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full backdrop-blur-md bg-white/15 border border-white/30 text-white/95 text-xs sm:text-sm font-medium mb-5 animate-fade-slide-up">
+            <div className="inline-flex items-center gap-2 px-4 py-1.5 rounded-full backdrop-blur-md bg-white/20 border border-white/40 text-white text-xs sm:text-sm font-medium mb-5 shadow-xs animate-fade-slide-up">
               <Sprout className="w-4 h-4 text-[#A7E3BE]" aria-hidden="true" />
-              <span>Built for Indian Farmers · 11 Regional Languages</span>
+              <span>{t("landing.heroBadge")}</span>
             </div>
 
-            <h1 className="text-3xl sm:text-5xl md:text-6xl font-display font-bold text-white leading-[1.12] tracking-tight drop-shadow-[0_4px_20px_rgba(0,0,0,0.45)] animate-fade-slide-up [animation-delay:80ms]">
-              A Trusted Friend for Every Farmer
+            <h1 className="text-3xl sm:text-5xl md:text-6xl font-display font-bold text-white leading-[1.12] tracking-tight drop-shadow-[0_4px_20px_rgba(0,0,0,0.5)] animate-fade-slide-up [animation-delay:80ms]">
+              {t("landing.heroTitle")}
             </h1>
 
-            <p className="mt-4 sm:mt-5 text-base sm:text-lg md:text-xl text-white/90 max-w-2xl mx-auto leading-relaxed drop-shadow-sm animate-fade-slide-up [animation-delay:160ms]">
-              Government schemes, crop advice, warehouse booking, insurance &amp; well-being — all in plain language you trust.
+            <p className="mt-4 sm:mt-5 text-base sm:text-lg md:text-xl text-white/95 max-w-2xl mx-auto leading-relaxed drop-shadow-[0_2px_10px_rgba(0,0,0,0.45)] animate-fade-slide-up [animation-delay:160ms]">
+              {t("landing.heroSubtitle")}
             </p>
 
             {/* Primary CTA buttons */}
@@ -211,7 +212,7 @@ export function LandingPage() {
                   focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white
                 "
               >
-                <span>Log In</span>
+                <span>{t("landing.login")}</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </Link>
 
@@ -220,14 +221,14 @@ export function LandingPage() {
                 className="
                   w-full sm:w-auto min-w-[195px] min-h-[50px] px-7 rounded-full
                   border-2 border-white/90 text-white
-                  backdrop-blur-sm bg-white/10 hover:bg-white/25
+                  backdrop-blur-sm bg-white/15 hover:bg-white/25
                   font-semibold text-base shadow-sm
                   inline-flex items-center justify-center
                   transition-all duration-300 hover:-translate-y-1 hover:scale-[1.03] active:scale-[0.98]
                   focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white
                 "
               >
-                Register Free
+                {t("landing.registerFree")}
               </Link>
             </div>
           </div>
@@ -246,7 +247,7 @@ export function LandingPage() {
               <div
                 className="flex flex-nowrap items-center justify-start lg:justify-center gap-1.5 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
                 role="group"
-                aria-label="Choose your language"
+                aria-label={t("header.selectLanguage")}
               >
                 {SUPPORTED_LANGUAGES.map((lang) => {
                   const active = lang.code === language;
@@ -280,19 +281,19 @@ export function LandingPage() {
       </section>
 
       {/* ── 6 Visual Service Cards below the hero ── */}
-      <main className="flex-1 bg-[#FAF8F3]">
+      <main className="flex-1 bg-[#FAF8F5]">
         <section
           id="services"
-          aria-label="Our services"
+          aria-label={t("landing.servicesEyebrow")}
           className="px-4 sm:px-6 py-14 sm:py-16 scroll-mt-6"
         >
           <div className="max-w-5xl mx-auto">
             <div className="text-center max-w-2xl mx-auto mb-10">
               <p className="text-xs font-bold uppercase tracking-widest text-[#2D6A4F] mb-2">
-                Farmer Services
+                {t("landing.servicesEyebrow")}
               </p>
               <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#1B2A20]">
-                Everything your farm needs, in one calm place
+                {t("landing.servicesHeading")}
               </h2>
             </div>
 
@@ -314,7 +315,7 @@ export function LandingPage() {
                     backgroundColor: service.bg,
                     color: service.accent,
                   }}
-                  aria-label={service.title}
+                  aria-label={t(service.titleKey)}
                 >
                   <div className="w-14 h-14 rounded-2xl bg-white/80 shadow-xs flex items-center justify-center transition-transform duration-300 group-hover:scale-110">
                     <span
@@ -327,14 +328,14 @@ export function LandingPage() {
                   </div>
                   <div className="space-y-1.5">
                     <p className="font-display font-bold text-lg leading-snug flex items-center gap-1.5">
-                      <span>{service.title}</span>
+                      <span>{t(service.titleKey)}</span>
                       <ArrowRight
                         className="w-4 h-4 opacity-0 -translate-x-1 transition-all duration-200 group-hover:opacity-100 group-hover:translate-x-0"
                         aria-hidden="true"
                       />
                     </p>
                     <p className="text-sm leading-relaxed text-[#4A5A4F]">
-                      {service.description}
+                      {t(service.descKey)}
                     </p>
                   </div>
                 </Link>
@@ -346,19 +347,19 @@ export function LandingPage() {
         {/* ── 3-Step How It Works section ── */}
         <section
           id="how-it-works"
-          aria-label="How it works"
-          className="px-4 sm:px-6 py-14 sm:py-16 bg-gradient-to-b from-[#EAF4EE]/65 to-[#FAF8F3] border-t border-[#2D6A4F]/10 scroll-mt-6"
+          aria-label={t("landing.howHeading")}
+          className="px-4 sm:px-6 py-14 sm:py-16 bg-gradient-to-b from-[#EAF4EE]/65 to-[#FAF8F5] border-t border-[#2D6A4F]/10 scroll-mt-6"
         >
           <div className="max-w-5xl mx-auto">
             <div className="text-center max-w-2xl mx-auto mb-10">
               <p className="text-xs font-bold uppercase tracking-widest text-[#2D6A4F] mb-2">
-                Simple &amp; Fast
+                {t("landing.howEyebrow")}
               </p>
               <h2 className="text-2xl sm:text-3xl font-display font-bold text-[#1B2A20]">
-                How It Works
+                {t("landing.howHeading")}
               </h2>
               <p className="mt-2 text-sm sm:text-base text-[#4A5A4F]">
-                Get started in under a minute — designed for clarity on any phone.
+                {t("landing.howSubtitle")}
               </p>
             </div>
 
@@ -366,27 +367,24 @@ export function LandingPage() {
               {[
                 {
                   step: "01",
-                  title: "Pick Your Language & Role",
-                  description:
-                    "Choose from 11 Indian languages and register free as a Farmer or Warehouse Owner.",
+                  title: t("landing.step1Title"),
+                  description: t("landing.step1Desc"),
                   icon: Globe,
                   tint: "bg-white",
                   badge: "bg-[#EAF4EE] text-[#2D6A4F]",
                 },
                 {
                   step: "02",
-                  title: "Explore Schemes & Storage",
-                  description:
-                    "Check PM-KISAN & PMFBY eligibility, ask the Crop Advisor, or compare nearby godowns.",
+                  title: t("landing.step2Title"),
+                  description: t("landing.step2Desc"),
                   icon: Compass,
                   tint: "bg-white",
                   badge: "bg-[#FFF7ED] text-[#B86E00]",
                 },
                 {
                   step: "03",
-                  title: "Book, Apply & Stay Supported",
-                  description:
-                    "Reserve storage space, track loan & insurance steps, and reach well-being care anytime.",
+                  title: t("landing.step3Title"),
+                  description: t("landing.step3Desc"),
                   icon: CheckCircle2,
                   tint: "bg-white",
                   badge: "bg-[#EEF2FF] text-[#4338CA]",
@@ -438,7 +436,7 @@ export function LandingPage() {
                   focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#2D6A4F]
                 "
               >
-                <span>Get Started Free</span>
+                <span>{t("landing.getStartedFree")}</span>
                 <ArrowRight className="w-4 h-4" aria-hidden="true" />
               </Link>
             </div>
@@ -447,21 +445,21 @@ export function LandingPage() {
       </main>
 
       {/* ── Footer ── */}
-      <footer className="py-7 px-4 border-t border-[#2D6A4F]/10 bg-[#FAF8F3] text-center text-xs text-[#4A5A4F]">
+      <footer className="py-7 px-4 border-t border-[#2D6A4F]/10 bg-[#FAF8F5] text-center text-xs text-[#4A5A4F]">
         <p>
-          © {new Date().getFullYear()} BhoomiBandhu — Built with ❤️ for Indian Farmers
+          © {new Date().getFullYear()} {t("landing.footerTagline")}
         </p>
         <p className="mt-1.5 flex items-center justify-center gap-3">
           <Link to="/auth?mode=login" className="underline hover:text-[#2D6A4F] transition-colors">
-            Log In
+            {t("landing.login")}
           </Link>
           <span aria-hidden="true">·</span>
           <Link to="/auth?mode=register" className="underline hover:text-[#2D6A4F] transition-colors">
-            Register
+            {t("landing.register")}
           </Link>
           <span aria-hidden="true">·</span>
           <Link to="/help" className="underline hover:text-[#2D6A4F] transition-colors">
-            Help
+            {t("landing.footerHelp")}
           </Link>
         </p>
       </footer>

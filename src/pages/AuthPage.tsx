@@ -11,8 +11,10 @@ import {
   Warehouse,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useLanguage } from "../context/LanguageContext";
 import { LanguageSelector } from "../components/LanguageSelector";
 import { INDIAN_STATES } from "../data/bhoomiData";
+import type { TranslationKey } from "../i18n/translations";
 import { getDefaultRouteForRole, type UserRole } from "../utils/roles";
 import authBg from "../assets/images/auth_bg.webp";
 import farmerMascot from "../assets/images/farmer_mascot.webp";
@@ -21,20 +23,20 @@ type PublicSignupRole = Extract<UserRole, "farmer" | "warehouse_owner">;
 
 const SIGNUP_ROLES: Array<{
   role: PublicSignupRole;
-  title: string;
-  desc: string;
+  titleKey: TranslationKey;
+  descKey: TranslationKey;
   icon: React.ComponentType<{ className?: string }>;
 }> = [
   {
     role: "farmer",
-    title: "Farmer",
-    desc: "Schemes, crop advisor, storage & care",
+    titleKey: "auth.roleFarmer",
+    descKey: "auth.roleFarmerDesc",
     icon: Sprout,
   },
   {
     role: "warehouse_owner",
-    title: "Warehouse Owner",
-    desc: "List godowns & manage bookings",
+    titleKey: "auth.roleOwner",
+    descKey: "auth.roleOwnerDesc",
     icon: Warehouse,
   },
 ];
@@ -76,6 +78,7 @@ export function AuthPage() {
     logInWithEmail,
     resetPassword,
   } = useAuth();
+  const { t } = useLanguage();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -272,17 +275,17 @@ export function AuthPage() {
             <div>
               <h1 className="text-2xl sm:text-[26px] font-display font-bold text-[#1B4332]">
                 {mode === "login"
-                  ? "Welcome back"
+                  ? t("auth.welcomeBack")
                   : mode === "register"
-                  ? "Create your account"
-                  : "Reset your password"}
+                  ? t("auth.createAccount")
+                  : t("auth.resetPassword")}
               </h1>
               <p className="text-sm text-[#4A5A4F] mt-1 mb-5">
                 {mode === "login"
-                  ? "Sign in with Google or your email to continue."
+                  ? t("auth.loginSubtitle")
                   : mode === "register"
-                  ? "Choose your role and get started in seconds."
-                  : "Enter your registered email address and we will send a reset link."}
+                  ? t("auth.registerSubtitle")
+                  : t("auth.forgotSubtitle")}
               </p>
 
               {isRedirected && !error && !infoMessage && (
@@ -291,9 +294,7 @@ export function AuthPage() {
                   className="mb-4 p-3.5 rounded-xl bg-[#E3F1E6] border border-[#1B4332]/25 text-[#1B4332] text-sm font-medium flex items-start gap-2.5"
                 >
                   <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#1B4332]" />
-                  <span>
-                    Please log in or register free to access this feature.
-                  </span>
+                  <span>{t("auth.redirectBanner")}</span>
                 </div>
               )}
 
@@ -321,11 +322,11 @@ export function AuthPage() {
               {mode === "register" && (
                 <div className="mb-5">
                   <p className="text-xs font-semibold uppercase tracking-wide text-[#4A5A4F] mb-2">
-                    I am registering as
+                    {t("auth.registeringAs")}
                   </p>
                   <div
                     role="radiogroup"
-                    aria-label="Account role"
+                    aria-label={t("auth.registeringAs")}
                     className="grid grid-cols-2 gap-2.5"
                   >
                     {SIGNUP_ROLES.map((item) => {
@@ -347,11 +348,11 @@ export function AuthPage() {
                           <div className="flex items-center gap-2 mb-1">
                             <Icon className="w-4 h-4 text-[#1B4332] shrink-0" />
                             <span className="font-semibold text-sm text-[#1B2A20]">
-                              {item.title}
+                              {t(item.titleKey)}
                             </span>
                           </div>
                           <p className="text-xs text-[#4A5A4F] leading-snug">
-                            {item.desc}
+                            {t(item.descKey)}
                           </p>
                         </button>
                       );
@@ -377,12 +378,12 @@ export function AuthPage() {
                     "
                   >
                     <GoogleMark />
-                    <span>Continue with Google</span>
+                    <span>{t("auth.continueGoogle")}</span>
                   </button>
 
                   <div className="my-5 flex items-center gap-3 text-xs text-[#4A5A4F]">
                     <div className="flex-1 h-px bg-[#1B4332]/15" />
-                    <span>or continue with email</span>
+                    <span>{t("auth.orEmail")}</span>
                     <div className="flex-1 h-px bg-[#1B4332]/15" />
                   </div>
                 </>
@@ -397,7 +398,7 @@ export function AuthPage() {
                         htmlFor="auth-name"
                         className="block text-sm font-medium text-[#1B2A20] mb-1.5"
                       >
-                        Full Name
+                        {t("auth.fullName")}
                       </label>
                       <input
                         id="auth-name"
@@ -415,7 +416,7 @@ export function AuthPage() {
                           htmlFor="auth-state"
                           className="block text-sm font-medium text-[#1B2A20] mb-1.5"
                         >
-                          State / Region
+                          {t("auth.stateRegion")}
                         </label>
                         <select
                           id="auth-state"
@@ -423,7 +424,7 @@ export function AuthPage() {
                           onChange={(e) => setStateRegion(e.target.value)}
                           className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#1B4332]/20 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B4332]/30"
                         >
-                          <option value="">Select your state...</option>
+                          <option value="">{t("auth.selectState")}</option>
                           {INDIAN_STATES.filter((s) => s !== "All India").map(
                             (s) => (
                               <option key={s} value={s}>
@@ -438,7 +439,7 @@ export function AuthPage() {
                           htmlFor="auth-district"
                           className="block text-sm font-medium text-[#1B2A20] mb-1.5"
                         >
-                          District (optional)
+                          {t("auth.districtOptional")}
                         </label>
                         <input
                           id="auth-district"
@@ -458,7 +459,7 @@ export function AuthPage() {
                     htmlFor="auth-email"
                     className="block text-sm font-medium text-[#1B2A20] mb-1.5"
                   >
-                    Email Address
+                    {t("auth.emailAddress")}
                   </label>
                   <input
                     id="auth-email"
@@ -477,7 +478,7 @@ export function AuthPage() {
                         htmlFor="auth-password"
                         className="block text-sm font-medium text-[#1B2A20]"
                       >
-                        Password
+                        {t("auth.password")}
                       </label>
                       {mode === "login" && (
                         <button
@@ -489,7 +490,7 @@ export function AuthPage() {
                           }}
                           className="text-xs font-semibold text-[#1B4332] hover:underline"
                         >
-                          Forgot password?
+                          {t("auth.forgotPassword")}
                         </button>
                       )}
                     </div>
@@ -499,7 +500,7 @@ export function AuthPage() {
                         type={showPassword ? "text" : "password"}
                         value={password}
                         onChange={(e) => setPassword(e.target.value)}
-                        placeholder="Minimum 6 characters"
+                        placeholder="••••••"
                         className="w-full h-11 pl-4 pr-12 rounded-xl bg-white border border-[#1B4332]/20 text-base focus:outline-none focus:ring-2 focus:ring-[#1B4332]/30"
                       />
                       <button
@@ -526,14 +527,14 @@ export function AuthPage() {
                       htmlFor="auth-confirm-password"
                       className="block text-sm font-medium text-[#1B2A20] mb-1.5"
                     >
-                      Confirm Password
+                      {t("auth.confirmPassword")}
                     </label>
                     <input
                       id="auth-confirm-password"
                       type={showPassword ? "text" : "password"}
                       value={confirmPassword}
                       onChange={(e) => setConfirmPassword(e.target.value)}
-                      placeholder="Re-enter password"
+                      placeholder="••••••"
                       className="w-full h-11 px-4 rounded-xl bg-white border border-[#1B4332]/20 text-base focus:outline-none focus:ring-2 focus:ring-[#1B4332]/30"
                     />
                   </div>
@@ -554,18 +555,24 @@ export function AuthPage() {
                   {mode === "login" ? (
                     <>
                       <LogIn className="w-5 h-5" />
-                      <span>{loading ? "Logging in..." : "Log In"}</span>
+                      <span>
+                        {loading ? t("auth.loggingIn") : t("landing.login")}
+                      </span>
                     </>
                   ) : mode === "register" ? (
                     <>
                       <UserPlus className="w-5 h-5" />
                       <span>
-                        {loading ? "Creating account..." : "Create Account"}
+                        {loading
+                          ? t("auth.creatingAccount")
+                          : t("auth.createAccount")}
                       </span>
                     </>
                   ) : (
                     <span>
-                      {loading ? "Sending link..." : "Send Reset Link"}
+                      {loading
+                        ? t("auth.sendingLink")
+                        : t("auth.sendResetLink")}
                     </span>
                   )}
                 </button>
@@ -576,24 +583,24 @@ export function AuthPage() {
             <div className="mt-6 pt-4 border-t border-[#1B4332]/10 text-center">
               {mode === "login" ? (
                 <p className="text-sm text-[#4A5A4F]">
-                  Don&apos;t have an account yet?{" "}
+                  {t("auth.noAccountYet")}{" "}
                   <button
                     type="button"
                     onClick={() => switchMode("register")}
                     className="font-semibold text-[#1B4332] hover:underline"
                   >
-                    Register for free
+                    {t("auth.registerForFree")}
                   </button>
                 </p>
               ) : mode === "register" ? (
                 <p className="text-sm text-[#4A5A4F]">
-                  Already have an account?{" "}
+                  {t("auth.alreadyHaveAccount")}{" "}
                   <button
                     type="button"
                     onClick={() => switchMode("login")}
                     className="font-semibold text-[#1B4332] hover:underline"
                   >
-                    Log In
+                    {t("landing.login")}
                   </button>
                 </p>
               ) : (
@@ -602,7 +609,7 @@ export function AuthPage() {
                   onClick={() => switchMode("login")}
                   className="text-sm font-semibold text-[#1B4332] hover:underline"
                 >
-                  Back to Log In
+                  {t("auth.backToLogin")}
                 </button>
               )}
             </div>
@@ -620,17 +627,17 @@ export function AuthPage() {
             <div className="relative w-56 h-56 rounded-3xl overflow-hidden shadow-[0_14px_34px_rgba(27,67,50,0.14)] border-2 border-white/85 bg-[#E3F1E6] animate-float">
               <img
                 src={farmerMascot}
-                alt="Friendly illustrated Indian farmer holding golden wheat crops"
+                alt={t("auth.mascotTagline")}
                 className="w-full h-full object-cover"
               />
             </div>
 
             <div className="space-y-2 max-w-xs">
               <p className="font-display font-bold text-xl text-[#1B4332] leading-snug">
-                A Trusted Friend for Every Farmer
+                {t("auth.mascotTagline")}
               </p>
               <p className="text-sm text-[#4A5A4F] leading-relaxed">
-                Schemes, crop guidance, nearby godowns, and Kisan support in your regional language.
+                {t("auth.mascotDesc")}
               </p>
             </div>
           </div>
