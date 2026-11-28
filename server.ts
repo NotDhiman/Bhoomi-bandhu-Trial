@@ -20,11 +20,20 @@ import {
 } from "./src/utils/employeeAccess.ts";
 import {
   SlidingWindowRateLimiter,
+  extractBearerToken,
+  formatSafeErrorMessage,
+  isAllowedOrigin,
+  resolveRateLimitKey,
   sanitizePortalUrl,
   signServerSessionToken,
   stripEmailHeaderInjection,
+  validateChatPayload,
+  validateWeatherLocation,
+  verifyAuthToken,
   verifyServerSessionToken,
+  type ServerAuthUser,
 } from "./src/utils/serverSecurity.ts";
+import { DEMO_ACCOUNTS } from "./src/utils/roles.ts";
 import {
   filterGovWarehouseRecords,
   normalizeOgdWarehouseRecords,
@@ -172,9 +181,50 @@ async function startServer() {
     next();
   });
 
-  app.use(express.json({ limit: "1mb" }));
+  const rawAllowedOrigins = [
+    process.env.APP_URL,
+    ...(process.env.ALLOWED_ORIGINS ? process.env.ALLOWED_ORIGINS.split(",") : []),
+    "https://bhoomibandhu.in",
+    "https://www.bhoomibandhu.in",
+  ].filter(Boolean) as string[];
+  const allowedOrigins = Array.from(
+    new Set(rawAllowedOrigins.map((o) => o.trim()).filter(Boolean))
+  );
+
+  app.use((req, res, next) => {
+    const origin = req.headers.origin;
+    const allowed = isAllowedOrigin(origin, allowedOrigins, isProd);
+
+    if (origin) {
+      if (allowed) {
+        res.setHeader("Access-Control-Allow-Origin", origin);
+        res.setHeader("Access-Control-Allow-Credentials", "true");
+        res.setHeader(
+          "Access-Control-Allow-Methods",
+          "GET, POST, PUT, DELETE, OPTIONS"
+        );
+        res.setHeader(
+          "Access-Control-Allow-Headers",
+          "Content-Type, Authorization, X-Requested-With"
+        );
+        res.setHeader("Access-Control-Max-Age", "86400");
+      } else if (req.method === "OPTIONS") {
+        res.status(403).json({ error: "CORS origin not allowed." });
+        return;
+      }
+    }
+
+    if (req.method === "OPTIONS") {
+      res.sendStatus(204);
+      return;
+    }
+    next();
+  });
+
+  app.use(express.json({ limit: "64kb" }));
 
   const authRateLimiter = new SlidingWindowRateLimiter(25, 15 * 60 * 1000);
+  const aiRateLimiter = new SlidingWindowRateLimiter(30, 60 * 1000);
   const apiRateLimiter = new SlidingWindowRateLimiter(60, 60 * 1000);
 
   function rateLimit(
@@ -182,7 +232,13 @@ async function startServer() {
     errorMessage: string
   ): express.RequestHandler {
     return (req, res, next) => {
-      const clientKey = req.ip || req.socket.remoteAddress || "unknown";
+      const clientKey = resolveRateLimitKey(
+        req as {
+          ip?: string;
+          socket?: { remoteAddress?: string };
+          user?: { uid?: string };
+        }
+      );
       const result = limiter.check(clientKey);
       if (!result.allowed) {
         res.setHeader("Retry-After", String(result.retryAfterSec));
@@ -197,10 +253,44 @@ async function startServer() {
     authRateLimiter,
     "Too many authentication attempts. Please wait a few minutes and try again."
   );
+  const limitAi = rateLimit(
+    aiRateLimiter,
+    "AI request limit reached. Please wait a moment before sending more messages."
+  );
   const limitApi = rateLimit(
     apiRateLimiter,
     "Too many requests right now. Please slow down and try again shortly."
   );
+
+  interface AuthenticatedRequest extends express.Request {
+    user?: ServerAuthUser;
+  }
+
+  const requireAuth: express.RequestHandler = async (req, res, next) => {
+    const authHeader = req.headers.authorization;
+    const apiKey = readFirebaseApiKey();
+    const result = await verifyAuthToken(authHeader, {
+      sessionSecret: SESSION_SECRET,
+      firebaseApiKey: apiKey || undefined,
+    });
+
+    if (!result.ok || !result.uid) {
+      res.status(401).json({
+        error:
+          result.error ||
+          "Authentication required. Please sign in to access BhoomiBandhu AI and protected services.",
+      });
+      return;
+    }
+
+    (req as AuthenticatedRequest).user = {
+      uid: result.uid,
+      email: result.email || "",
+      role: result.role,
+      source: result.source || "firebase",
+    };
+    next();
+  };
 
   app.get("/api/health", (_req, res) => {
     res.json({ ok: true, service: "bhoomibandhu-api" });
@@ -262,6 +352,31 @@ async function startServer() {
     const b = Buffer.from(expectedHex, "hex");
     if (a.length !== b.length) return false;
     return crypto.timingSafeEqual(a, b);
+  }
+
+  for (const demo of DEMO_ACCOUNTS) {
+    if (!serverAccountsCache.some((a) => a.email.toLowerCase() === demo.email.toLowerCase())) {
+      const salt = crypto.randomBytes(16).toString("hex");
+      const passwordHash = hashServerPassword(demo.password, salt);
+      serverAccountsCache.push({
+        id: demo.id,
+        role: demo.role,
+        name: demo.name,
+        email: demo.email.toLowerCase(),
+        state: demo.state,
+        district: demo.district,
+        phone: demo.phone,
+        landSizeAcres: demo.landSizeAcres,
+        primaryCrops: demo.primaryCrops,
+        specialization: demo.role === "psychiatrist" ? "Rural Stress & Farmer Well-Being" : undefined,
+        qualification: demo.role === "psychiatrist" ? "MD Psychiatry" : undefined,
+        department: demo.role === "support_staff" ? "Farmer Redressal Helpdesk" : undefined,
+        mustChangePassword: false,
+        salt,
+        passwordHash,
+        createdAtIso: new Date().toISOString(),
+      });
+    }
   }
 
   function toPublicServerAccount(acc: ServerAccountRecord) {
@@ -568,20 +683,21 @@ async function startServer() {
     });
   });
 
-  app.get("/api/weather", limitApi, async (req, res) => {
-    const rawLocation = String(req.query.location || "")
-      .trim()
-      .slice(0, 100);
-    if (rawLocation.length < 2) {
+  app.get("/api/weather", requireAuth, limitAi, async (req, res) => {
+    const validation = validateWeatherLocation(req.query.location);
+    if (!validation.valid || !validation.cleanLocation) {
       res.status(400).json({
-        error: "Please type a town, district, or city name (at least 2 characters).",
+        error:
+          validation.error ||
+          "Please type a valid town, district, or city name (at least 2 characters).",
       });
       return;
     }
+    const cleanLocation = validation.cleanLocation;
 
     try {
       const geoUrlIn = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
-        rawLocation
+        cleanLocation
       )}&count=5&language=en&format=json&countryCode=IN`;
       const geoResIn = await fetch(geoUrlIn);
       if (!geoResIn.ok) {
@@ -599,7 +715,7 @@ async function startServer() {
 
       if (!geoData.results || geoData.results.length === 0) {
         const geoUrlGlobal = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
-          rawLocation
+          cleanLocation
         )}&count=3&language=en&format=json`;
         const geoResGlobal = await fetch(geoUrlGlobal);
         if (geoResGlobal.ok) {
@@ -610,7 +726,7 @@ async function startServer() {
       const place = geoData.results?.[0];
       if (!place) {
         res.status(404).json({
-          error: `Could not find "${rawLocation}". Try a nearby district or city like Ludhiana, Nashik, Indore, or Jaipur.`,
+          error: `Could not find "${cleanLocation}". Try a nearby district or city like Ludhiana, Nashik, Indore, or Jaipur.`,
         });
         return;
       }
@@ -668,7 +784,7 @@ async function startServer() {
     }
   });
 
-  app.get("/api/warehouses/gov", limitApi, async (req, res) => {
+  app.get("/api/warehouses/gov", requireAuth, limitApi, async (req, res) => {
     const stateFilter = String(req.query.state || "")
       .trim()
       .slice(0, 60);
@@ -896,7 +1012,7 @@ async function startServer() {
     };
   }
 
-  app.post("/api/chat/stream", limitApi, async (req, res) => {
+  app.post("/api/chat/stream", requireAuth, limitAi, async (req, res) => {
     try {
       const ai = getGeminiClient();
       if (!ai) {
@@ -907,13 +1023,14 @@ async function startServer() {
         return;
       }
 
-      const { sanitized, mode, requestedLanguage } = sanitizeChatRequest(
-        req.body as {
-          messages?: IncomingMessage[];
-          mode?: ChatMode;
-          language?: string;
-        }
-      );
+      const validation = validateChatPayload(req.body);
+      if (!validation.valid || !validation.data) {
+        res.status(400).json({ error: validation.error || "Invalid chat payload." });
+        return;
+      }
+
+      const { messages, mode, language: requestedLanguage } = validation.data;
+      const sanitized = normalizeGeminiTurns(messages);
 
       if (sanitized.length === 0) {
         res.status(400).json({ error: "Please enter a message before sending." });
@@ -982,18 +1099,18 @@ async function startServer() {
       res.end();
     } catch (error: unknown) {
       console.error("Gemini chat stream error:", error);
-      const { status, userError } = formatGeminiErrorResponse(error);
+      const safe = formatSafeErrorMessage(error);
 
       if (!res.headersSent) {
-        res.status(status).json({ error: userError });
+        res.status(safe.status).json({ error: safe.message });
       } else {
-        res.write(`data: ${JSON.stringify({ error: userError })}\n\n`);
+        res.write(`data: ${JSON.stringify({ error: safe.message })}\n\n`);
         res.end();
       }
     }
   });
 
-  app.post("/api/chat", limitApi, async (req, res) => {
+  app.post("/api/chat", requireAuth, limitAi, async (req, res) => {
     try {
       const ai = getGeminiClient();
       if (!ai) {
@@ -1004,13 +1121,14 @@ async function startServer() {
         return;
       }
 
-      const { sanitized, mode, requestedLanguage } = sanitizeChatRequest(
-        req.body as {
-          messages?: IncomingMessage[];
-          mode?: ChatMode;
-          language?: string;
-        }
-      );
+      const validation = validateChatPayload(req.body);
+      if (!validation.valid || !validation.data) {
+        res.status(400).json({ error: validation.error || "Invalid chat payload." });
+        return;
+      }
+
+      const { messages, mode, language: requestedLanguage } = validation.data;
+      const sanitized = normalizeGeminiTurns(messages);
 
       if (sanitized.length === 0) {
         res.status(400).json({ error: "Please enter a message before sending." });
@@ -1061,8 +1179,8 @@ async function startServer() {
       });
     } catch (error: unknown) {
       console.error("Gemini chat error:", error);
-      const { status, userError } = formatGeminiErrorResponse(error);
-      res.status(status).json({ error: userError });
+      const safe = formatSafeErrorMessage(error);
+      res.status(safe.status).json({ error: safe.message });
     }
   });
 
@@ -1189,6 +1307,53 @@ async function startServer() {
       });
     }
   });
+
+  // Global error handler: never leak internal stack traces or details to clients
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      _next: express.NextFunction
+    ) => {
+      console.error("Unhandled internal server error:", err);
+      if (res.headersSent) return;
+
+      const isPayloadTooLarge =
+        (err as { type?: string })?.type === "entity.too.large" ||
+        (err as { status?: number })?.status === 413;
+      if (isPayloadTooLarge) {
+        res.status(413).json({
+          error: "Payload too large. Request body must be under 64KB.",
+        });
+        return;
+      }
+
+      if (
+        err instanceof SyntaxError &&
+        "body" in (err as unknown as Record<string, unknown>)
+      ) {
+        res.status(400).json({
+          error: "Invalid JSON format in request body.",
+        });
+        return;
+      }
+
+      const status =
+        typeof (err as { status?: number })?.status === "number" &&
+        (err as { status: number }).status >= 400 &&
+        (err as { status: number }).status < 600
+          ? (err as { status: number }).status
+          : 500;
+
+      res.status(status).json({
+        error:
+          status === 400
+            ? "Invalid request."
+            : "An unexpected error occurred. Please try again later.",
+      });
+    }
+  );
 
   if (!isProd) {
     const { createServer: createViteServer } = await import("vite");

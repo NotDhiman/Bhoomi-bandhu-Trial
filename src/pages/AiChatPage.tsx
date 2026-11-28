@@ -36,7 +36,7 @@ const SUGGESTION_CHIPS = [
 export function AiChatPage() {
   const [searchParams] = useSearchParams();
   const initialPrompt = searchParams.get("prompt") || "";
-  const { user } = useAuth();
+  const { user, getAuthToken } = useAuth();
   const { currentLanguage, t } = useLanguage();
 
   const [mode, setMode] = useState<ChatMode>("fast");
@@ -78,6 +78,13 @@ export function AiChatPage() {
     const modelMsgId = `m-${Date.now()}`;
     let streamedReply = "";
 
+    const token = await getAuthToken();
+    if (!token) {
+      setError("Please sign in to your BhoomiBandhu account to chat with AI.");
+      setSending(false);
+      return;
+    }
+
     try {
       const apiMessages = nextHistory
         .filter((m) => m.id !== "welcome")
@@ -85,7 +92,10 @@ export function AiChatPage() {
 
       const res = await fetch("/api/chat/stream", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
         body: JSON.stringify({
           messages: apiMessages,
           mode,
@@ -234,7 +244,7 @@ export function AiChatPage() {
               {t("chat.title")}
             </h1>
             <p className="text-xs text-[#4A5A4F]">
-              {t("chat.subtitle")} · {currentLanguage.nativeName}
+              {t("chat.subtitle")} Â· {currentLanguage.nativeName}
             </p>
           </div>
         </div>

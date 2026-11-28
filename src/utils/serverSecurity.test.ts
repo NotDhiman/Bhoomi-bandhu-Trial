@@ -2,9 +2,17 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   SlidingWindowRateLimiter,
+  extractBearerToken,
+  formatSafeErrorMessage,
+  isAllowedOrigin,
+  resolveRateLimitKey,
   sanitizePortalUrl,
   signServerSessionToken,
   stripEmailHeaderInjection,
+  validateChatPayload,
+  validateWeatherLocation,
+  verifyAuthToken,
+  verifyFirebaseIdToken,
   verifyServerSessionToken,
 } from "./serverSecurity";
 
@@ -36,6 +44,188 @@ test("verifyServerSessionToken rejects expired tokens", () => {
     -1000
   );
   assert.equal(verifyServerSessionToken(token, secret), null);
+});
+
+test("extractBearerToken correctly parses Authorization header", () => {
+  assert.equal(extractBearerToken("Bearer valid-token-xyz"), "valid-token-xyz");
+  assert.equal(extractBearerToken("bearer lowercase-token"), "lowercase-token");
+  assert.equal(extractBearerToken("   Bearer spaced-token   "), "spaced-token");
+  assert.equal(extractBearerToken("Basic dXNlcjpwYXNz"), null);
+  assert.equal(extractBearerToken("Bearer "), null);
+  assert.equal(extractBearerToken(""), null);
+  assert.equal(extractBearerToken(undefined), null);
+});
+
+test("verifyFirebaseIdToken validates tokens with identity toolkit response", async () => {
+  const mockFetchSuccess: typeof fetch = async () =>
+    new Response(
+      JSON.stringify({
+        users: [{ localId: "firebase-uid-777", email: "farmer@punjab.test", emailVerified: true }],
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } }
+    );
+
+  const success = await verifyFirebaseIdToken("valid-id-token", "fake-api-key", mockFetchSuccess);
+  assert.equal(success.ok, true);
+  assert.equal(success.uid, "firebase-uid-777");
+  assert.equal(success.email, "farmer@punjab.test");
+
+  const mockFetch400: typeof fetch = async () =>
+    new Response(JSON.stringify({ error: { message: "TOKEN_EXPIRED" } }), {
+      status: 400,
+      headers: { "Content-Type": "application/json" },
+    });
+
+  const failure = await verifyFirebaseIdToken("expired-id-token", "fake-api-key", mockFetch400);
+  assert.equal(failure.ok, false);
+});
+
+test("verifyAuthToken seamlessly validates server session tokens and Firebase tokens", async () => {
+  const sessionSecret = "top-secret-signing-key-for-test-32b";
+  const sessionToken = signServerSessionToken(
+    { uid: "session-user-1", email: "test@bhoomibandhu.in", role: "farmer" },
+    sessionSecret
+  );
+
+  // 1. Session token
+  const res1 = await verifyAuthToken(`Bearer ${sessionToken}`, { sessionSecret });
+  assert.equal(res1.ok, true);
+  assert.equal(res1.uid, "session-user-1");
+  assert.equal(res1.source, "session");
+
+  // 2. Firebase token via mock
+  const mockFetch: typeof fetch = async () =>
+    new Response(
+      JSON.stringify({
+        users: [{ localId: "fb-user-99", email: "google-user@bhoomibandhu.in" }],
+      }),
+      { status: 200 }
+    );
+
+  const res2 = await verifyAuthToken("Bearer firebase-raw-token", {
+    sessionSecret,
+    firebaseApiKey: "mock-key",
+    fetchFn: mockFetch,
+  });
+  assert.equal(res2.ok, true);
+  assert.equal(res2.uid, "fb-user-99");
+  assert.equal(res2.source, "firebase");
+
+  // 3. Missing or invalid token
+  const res3 = await verifyAuthToken(undefined, { sessionSecret });
+  assert.equal(res3.ok, false);
+
+  const res4 = await verifyAuthToken("Bearer totally-invalid-token", {
+    sessionSecret,
+    firebaseApiKey: "mock-key",
+    fetchFn: async () => new Response("error", { status: 401 }),
+  });
+  assert.equal(res4.ok, false);
+});
+
+test("resolveRateLimitKey prioritizes authenticated user UID over IP address", () => {
+  assert.equal(
+    resolveRateLimitKey({ ip: "192.168.1.1", user: { uid: "user-456" } }),
+    "user:user-456"
+  );
+  assert.equal(
+    resolveRateLimitKey({ ip: "203.0.113.195", socket: { remoteAddress: "127.0.0.1" } }),
+    "ip:203.0.113.195"
+  );
+  assert.equal(
+    resolveRateLimitKey({ socket: { remoteAddress: "10.0.0.1" } }),
+    "ip:10.0.0.1"
+  );
+});
+
+test("validateChatPayload enforces message count, roles, latest user turn, and string bounds", () => {
+  // Valid payload
+  const valid = validateChatPayload({
+    messages: [
+      { role: "user", text: "Hello BhoomiBandhu" },
+      { role: "model", text: "Namaste! How can I help?" },
+      { role: "user", text: "What crop to sow in July?" },
+    ],
+    mode: "fast",
+    language: "Hindi",
+  });
+  assert.equal(valid.valid, true);
+  assert.equal(valid.data?.mode, "fast");
+  assert.equal(valid.data?.language, "Hindi");
+  assert.equal(valid.data?.messages.length, 3);
+
+  // Rejected: Latest turn must be user
+  const modelLast = validateChatPayload({
+    messages: [
+      { role: "user", text: "Hi" },
+      { role: "model", text: "Hello" },
+    ],
+  });
+  assert.equal(modelLast.valid, false);
+
+  // Rejected: Non-array or empty
+  assert.equal(validateChatPayload({ messages: [] }).valid, false);
+  assert.equal(validateChatPayload(null).valid, false);
+
+  // Rejected: Invalid message role
+  const badRole = validateChatPayload({
+    messages: [{ role: "admin", text: "bad message" }],
+  });
+  assert.equal(badRole.valid, false);
+});
+
+test("validateWeatherLocation validates length and rejects script/injection tokens", () => {
+  assert.equal(validateWeatherLocation("Ludhiana, Punjab").valid, true);
+  assert.equal(validateWeatherLocation("Nashik").valid, true);
+  assert.equal(validateWeatherLocation("  Pune  ").cleanLocation, "Pune");
+
+  // Rejects too short
+  assert.equal(validateWeatherLocation("A").valid, false);
+  assert.equal(validateWeatherLocation("").valid, false);
+
+  // Rejects injections and malicious characters
+  assert.equal(validateWeatherLocation("<script>alert(1)</script>").valid, false);
+  assert.equal(validateWeatherLocation("Pune; DROP TABLE users;").valid, false);
+  assert.equal(validateWeatherLocation("Nashik{evil}").valid, false);
+});
+
+test("isAllowedOrigin enforces strict whitelist in production while permitting local dev in dev mode", () => {
+  const prodAllowed = ["https://bhoomibandhu.in", "https://www.bhoomibandhu.in"];
+
+  // Same-origin/server-to-server (no origin) is allowed
+  assert.equal(isAllowedOrigin(undefined, prodAllowed, true), true);
+
+  // Whitelisted production domains
+  assert.equal(isAllowedOrigin("https://bhoomibandhu.in", prodAllowed, true), true);
+  assert.equal(isAllowedOrigin("https://www.bhoomibandhu.in", prodAllowed, true), true);
+
+  // Malicious / unauthorized external origins rejected in production
+  assert.equal(isAllowedOrigin("https://evil-phish.com", prodAllowed, true), false);
+  assert.equal(isAllowedOrigin("http://localhost:3000", prodAllowed, true), false);
+
+  // In development (isProd = false), localhost and 127.0.0.1 are allowed
+  assert.equal(isAllowedOrigin("http://localhost:3000", prodAllowed, false), true);
+  assert.equal(isAllowedOrigin("http://localhost:5173", prodAllowed, false), true);
+  assert.equal(isAllowedOrigin("http://127.0.0.1:3000", prodAllowed, false), true);
+  assert.equal(isAllowedOrigin("https://evil-phish.com", prodAllowed, false), false);
+});
+
+test("formatSafeErrorMessage strips internal stack/details and provides clean user message", () => {
+  const genericError = new Error("Database connection to /var/run/secret.sock failed: password123 leaked in stack trace\n at /app/server.ts:400");
+  const formatted = formatSafeErrorMessage(genericError);
+  assert.equal(formatted.status, 500);
+  assert.ok(!formatted.message.includes("secret.sock"));
+  assert.ok(!formatted.message.includes("password123"));
+  assert.ok(!formatted.message.includes("server.ts"));
+
+  const quotaError = new Error("GoogleGenAI 429 RESOURCE_EXHAUSTED quota exceeded");
+  const formattedQuota = formatSafeErrorMessage(quotaError);
+  assert.equal(formattedQuota.status, 429);
+  assert.ok(formattedQuota.message.includes("quota"));
+
+  const badKeyError = new Error("API_KEY_INVALID 403");
+  const formattedKey = formatSafeErrorMessage(badKeyError);
+  assert.equal(formattedKey.status, 403);
 });
 
 test("sanitizePortalUrl rejects javascript: and unapproved hosts while normalizing safe origins", () => {

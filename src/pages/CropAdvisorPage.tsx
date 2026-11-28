@@ -51,7 +51,7 @@ interface LiveWeatherData {
 }
 
 export function CropAdvisorPage() {
-  const { profile } = useAuth();
+  const { profile, getAuthToken } = useAuth();
   const { t } = useLanguage();
   const initialPlace =
     profile?.district?.trim() || profile?.state?.trim() || "";
@@ -81,9 +81,21 @@ export function CropAdvisorPage() {
     setError("");
     setLoading(true);
 
+    const token = await getAuthToken();
+    if (!token) {
+      setError("Please sign in to your BhoomiBandhu account to consult the AI Crop Advisor.");
+      setLoading(false);
+      return;
+    }
+
     try {
       const res = await fetch(
-        `/api/weather?location=${encodeURIComponent(cleanLoc)}`
+        `/api/weather?location=${encodeURIComponent(cleanLoc)}`,
+        {
+          headers: {
+            Authorization: `Bearer ${token}`,
+          },
+        }
       );
       const data = (await res.json()) as LiveWeatherData & { error?: string };
 
@@ -412,7 +424,7 @@ export function CropAdvisorPage() {
                 {weather.admin1 ? `, ${weather.admin1}` : ""}
               </p>
               <span className="text-xs font-medium text-[#2D6A4F]">
-                {weather.weatherSummary} · {soilType} soil profile
+                {weather.weatherSummary} Â· {soilType} soil profile
               </span>
             </div>
 
@@ -423,7 +435,7 @@ export function CropAdvisorPage() {
                   <span className="truncate">Temp</span>
                 </div>
                 <p className="text-base sm:text-xl font-display font-bold text-[#1B2A20] tabular-nums mt-1">
-                  {weather.temperatureC} °C
+                  {weather.temperatureC} Â°C
                 </p>
               </div>
               <div className="bg-white rounded-xl p-3 sm:p-3.5 min-w-0">
@@ -454,7 +466,7 @@ export function CropAdvisorPage() {
             </div>
             <div>
               <p className="text-xs font-semibold text-[#2D6A4F]">
-                {result.primary.suitabilityLabel} · {result.primary.crop.season} ·{" "}
+                {result.primary.suitabilityLabel} Â· {result.primary.crop.season} Â·{" "}
                 <span className="tabular-nums">{result.primary.matchScore}%</span>{" "}
                 match
               </p>
@@ -484,7 +496,7 @@ export function CropAdvisorPage() {
                   className="bg-white rounded-2xl border border-[#2D6A4F]/15 p-4 space-y-1"
                 >
                   <p className="text-xs font-semibold text-[#2D6A4F] tabular-nums">
-                    {alt.crop.season} · {alt.matchScore}% fit
+                    {alt.crop.season} Â· {alt.matchScore}% fit
                   </p>
                   <p className="font-display font-semibold text-base text-[#1B2A20]">
                     {alt.crop.name}
@@ -509,7 +521,7 @@ export function CropAdvisorPage() {
               to={`/chat?prompt=${encodeURIComponent(
                 `My farm is in ${weather.locationName}${
                   weather.admin1 ? `, ${weather.admin1}` : ""
-                }. Current live weather is ${weather.temperatureC}°C, ${
+                }. Current live weather is ${weather.temperatureC}Â°C, ${
                   weather.humidityPct
                 }% humidity, and ${weather.rainfallMm} mm estimated monthly rain (${soilType} soil). Crop Advisor suggested ${
                   result.primary.crop.name

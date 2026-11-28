@@ -1,5 +1,6 @@
 import React, {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useMemo,
@@ -334,6 +335,7 @@ interface AuthContextValue {
     newPassword: string;
     confirmPassword: string;
   }) => Promise<void>;
+  getAuthToken: () => Promise<string | null>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -542,7 +544,34 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const pendingGoogleRoleRef = useRef<UserRole>("farmer");
   const pendingGoogleStateRef = useRef<string>("");
   const pendingGoogleDistrictRef = useRef<string>("");
-  const serverSessionTokenRef = useRef<string | null>(null);
+  const serverSessionTokenRef = useRef<string | null>(
+    typeof window !== "undefined"
+      ? window.localStorage.getItem("bhoomi_session_token_v1")
+      : null
+  );
+
+  const getAuthToken = useCallback(async (): Promise<string | null> => {
+    if (firebaseUser) {
+      try {
+        const idToken = await firebaseUser.getIdToken();
+        if (idToken) return idToken;
+      } catch {
+        // Fall back to serverSessionTokenRef if available
+      }
+    }
+    if (serverSessionTokenRef.current) {
+      return serverSessionTokenRef.current;
+    }
+    const stored =
+      typeof window !== "undefined"
+        ? window.localStorage.getItem("bhoomi_session_token_v1")
+        : null;
+    if (stored) {
+      serverSessionTokenRef.current = stored;
+      return stored;
+    }
+    return null;
+  }, [firebaseUser]);
 
   // Live Firestore collections
   const [savedSchemes, setSavedSchemes] = useState<SavedSchemeRecord[]>([]);
@@ -613,7 +642,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             mustChangePassword: false,
             emailDeliveryStatus: "sent",
             lastEmailSubject:
-              "Access Granted — BhoomiBandhu Support Desk (Active)",
+              "Access Granted â€” BhoomiBandhu Support Desk (Active)",
             createdBy: "admin-bootstrap",
             createdAtLabel: "Active Employee",
           },
@@ -1723,6 +1752,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         };
         if (typeof data.sessionToken === "string" && data.sessionToken) {
           serverSessionTokenRef.current = data.sessionToken;
+          if (typeof window !== "undefined") {
+            window.localStorage.setItem("bhoomi_session_token_v1", data.sessionToken);
+          }
         }
         if (data.account) {
           accountCred = toSessionCredential(data.account);
@@ -1817,6 +1849,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (matchedDemo) {
       setDemoAccount(matchedDemo);
       setAuthReady(true);
+      fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: cleanEmail, password }),
+      })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((data) => {
+          if (typeof data?.sessionToken === "string" && data.sessionToken) {
+            serverSessionTokenRef.current = data.sessionToken;
+            if (typeof window !== "undefined") {
+              window.localStorage.setItem(
+                "bhoomi_session_token_v1",
+                data.sessionToken
+              );
+            }
+          }
+        })
+        .catch(() => {});
       return;
     }
 
@@ -1846,6 +1896,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         };
         if (typeof data.sessionToken === "string" && data.sessionToken) {
           serverSessionTokenRef.current = data.sessionToken;
+          if (typeof window !== "undefined") {
+            window.localStorage.setItem("bhoomi_session_token_v1", data.sessionToken);
+          }
         }
         if (data.account) {
           const sessionCred = toSessionCredential(data.account);
@@ -1964,6 +2017,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logOut = async () => {
     serverSessionTokenRef.current = null;
+    if (typeof window !== "undefined") {
+      window.localStorage.removeItem("bhoomi_session_token_v1");
+    }
     setDemoAccount(null);
     setProfile(null);
     if (firebaseUser) {
@@ -3333,6 +3389,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         markNotificationRead,
         provisionSupportEmployee,
         completeFirstLoginPasswordChange,
+        getAuthToken,
       }}
     >
       {children}

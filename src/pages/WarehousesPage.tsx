@@ -26,6 +26,7 @@ export function WarehousesPage() {
     updateBookingStatus,
     createWarehouseListing,
     updateWarehouseListing,
+    getAuthToken,
   } = useAuth();
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -81,7 +82,14 @@ export function WarehousesPage() {
       if (searchQuery.trim()) {
         params.set("search", searchQuery.trim());
       }
-      const res = await fetch(`/api/warehouses/gov?${params.toString()}`);
+      const token = await getAuthToken();
+      const headers: Record<string, string> = {};
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+      const res = await fetch(`/api/warehouses/gov?${params.toString()}`, {
+        headers,
+      });
       const data = (await res.json()) as {
         ok?: boolean;
         records?: GovWarehouseRecord[];
@@ -336,11 +344,11 @@ export function WarehousesPage() {
                   >
                     <div>
                       <p className="font-semibold text-sm text-[#1B2A20]">
-                        {bk.farmerName} · {bk.cropType} ({bk.quantity} {bk.unit})
+                        {bk.farmerName} Â· {bk.cropType} ({bk.quantity} {bk.unit})
                       </p>
                       <p className="text-xs text-[#4A5A4F] mt-0.5 tabular-nums">
-                        {bk.warehouseName} · {bk.durationMonths} mo from{" "}
-                        {bk.startDate} · Est. Rs. {bk.estimatedCostInr} · Status:{" "}
+                        {bk.warehouseName} Â· {bk.durationMonths} mo from{" "}
+                        {bk.startDate} Â· Est. Rs. {bk.estimatedCostInr} Â· Status:{" "}
                         <strong className="uppercase">{bk.status}</strong>
                       </p>
                     </div>
@@ -388,7 +396,7 @@ export function WarehousesPage() {
                     <p className="text-xs text-[#4A5A4F] mt-0.5">{w.cityState}</p>
                     <p className="text-sm text-[#1B2A20] mt-2 tabular-nums">
                       {w.availableCapacityMt.toLocaleString("en-IN")} /{" "}
-                      {w.totalCapacityMt.toLocaleString("en-IN")} MT available ·
+                      {w.totalCapacityMt.toLocaleString("en-IN")} MT available Â·
                       Rs. {w.pricePerQuintalMonth}/quintal/mo
                     </p>
                   </div>
@@ -553,7 +561,7 @@ export function WarehousesPage() {
                     <div className="flex items-start justify-between gap-2">
                       <div>
                         <p className="text-xs font-medium text-[#4A5A4F]">
-                          {wh.cityState} · {wh.distanceKm} km away
+                          {wh.cityState} Â· {wh.distanceKm} km away
                         </p>
                         <h2 className="font-display font-semibold text-lg text-[#1B2A20] mt-0.5">
                           {wh.name}
@@ -635,7 +643,7 @@ export function WarehousesPage() {
                 <div className="p-5 border-t border-[#2D6A4F]/15 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
                   <div>
                     <p className="text-xs text-[#4A5A4F]">
-                      {selectedPinWarehouse.cityState} ·{" "}
+                      {selectedPinWarehouse.cityState} Â·{" "}
                       {selectedPinWarehouse.availableCapacityMt} MT available
                     </p>
                     <h3 className="font-display font-semibold text-lg text-[#1B2A20]">
@@ -716,7 +724,7 @@ export function WarehousesPage() {
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="text-[11px] font-semibold uppercase text-[#2D6A4F]">
-                        {rec.facilityType} · {rec.operatorType}
+                        {rec.facilityType} Â· {rec.operatorType}
                       </span>
                       {rec.registrationId && (
                         <span className="text-[11px] font-mono text-[#4A5A4F]">
