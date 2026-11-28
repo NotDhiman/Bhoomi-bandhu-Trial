@@ -11,6 +11,7 @@ import { ErrorBoundary } from "./components/ErrorBoundary";
 import { Layout } from "./components/Layout";
 import { SplashOnboardingPage } from "./pages/SplashOnboardingPage";
 import { AuthPage } from "./pages/AuthPage";
+import { LandingPage } from "./pages/LandingPage";
 import { DashboardPage } from "./pages/DashboardPage";
 import { ServicesHubPage } from "./pages/ServicesHubPage";
 import { SearchPage } from "./pages/SearchPage";
@@ -86,13 +87,13 @@ function AppRoutes() {
     );
   }
 
-  // Auth-first experience: unauthenticated visitors land directly on Login & Sign-Up
+  // Unauthenticated visitors see the public landing page at /, auth at /auth
   if (!user) {
     return (
       <Routes>
+        <Route path="/" element={<LandingPage />} />
         <Route path="/onboarding" element={<SplashOnboardingPage />} />
         <Route path="/auth" element={<AuthPage />} />
-        <Route path="/" element={<AuthPage />} />
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>
     );

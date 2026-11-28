@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   CheckCircle2,
@@ -7,20 +7,20 @@ import {
   EyeOff,
   LogIn,
   Sprout,
-  Stethoscope,
   UserPlus,
   Warehouse,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
 import { LanguageSelector } from "../components/LanguageSelector";
 import { INDIAN_STATES } from "../data/bhoomiData";
-import {
-  getDefaultRouteForRole,
-  type UserRole,
-} from "../utils/roles";
+import { getDefaultRouteForRole, type UserRole } from "../utils/roles";
+import authBg from "../assets/images/auth_bg.webp";
+import farmerMascot from "../assets/images/farmer_mascot.webp";
+
+type PublicSignupRole = Extract<UserRole, "farmer" | "warehouse_owner">;
 
 const SIGNUP_ROLES: Array<{
-  role: UserRole;
+  role: PublicSignupRole;
   title: string;
   desc: string;
   icon: React.ComponentType<{ className?: string }>;
@@ -28,22 +28,43 @@ const SIGNUP_ROLES: Array<{
   {
     role: "farmer",
     title: "Farmer",
-    desc: "Schemes, weather crop advisor, insurance, loans, storage & well-being.",
+    desc: "Schemes, crop advisor, storage & care",
     icon: Sprout,
   },
   {
     role: "warehouse_owner",
     title: "Warehouse Owner",
-    desc: "List godowns and approve or decline farmer storage bookings.",
+    desc: "List godowns & manage bookings",
     icon: Warehouse,
   },
-  {
-    role: "psychiatrist",
-    title: "Psychiatrist",
-    desc: "Mental health support desk for confidential farmer consultations.",
-    icon: Stethoscope,
-  },
 ];
+
+function GoogleMark() {
+  return (
+    <svg
+      aria-hidden="true"
+      className="w-5 h-5 shrink-0"
+      viewBox="0 0 24 24"
+    >
+      <path
+        fill="#4285F4"
+        d="M23.49 12.27c0-.79-.07-1.54-.2-2.27H12v4.51h6.44a5.5 5.5 0 0 1-2.39 3.61v3h3.86c2.26-2.08 3.58-5.15 3.58-8.85Z"
+      />
+      <path
+        fill="#34A853"
+        d="M12 24c3.24 0 5.95-1.07 7.93-2.91l-3.86-3c-1.07.72-2.45 1.15-4.07 1.15-3.13 0-5.78-2.11-6.73-4.96H1.28v3.09A12 12 0 0 0 12 24Z"
+      />
+      <path
+        fill="#FBBC05"
+        d="M5.27 14.28A7.2 7.2 0 0 1 4.89 12c0-.79.14-1.56.38-2.28V6.63H1.28A12 12 0 0 0 0 12c0 1.94.46 3.77 1.28 5.37l3.99-3.09Z"
+      />
+      <path
+        fill="#EA4335"
+        d="M12 4.76c1.76 0 3.34.61 4.58 1.8l3.44-3.44C17.95 1.19 15.24 0 12 0A12 12 0 0 0 1.28 6.63l3.99 3.09C6.22 6.87 8.87 4.76 12 4.76Z"
+      />
+    </svg>
+  );
+}
 
 export function AuthPage() {
   const {
@@ -56,22 +77,27 @@ export function AuthPage() {
     resetPassword,
   } = useAuth();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
 
-  const [mode, setMode] = useState<"login" | "register" | "forgot">("login");
-  const [role, setRole] = useState<UserRole>("farmer");
+  const urlMode =
+    searchParams.get("mode") === "register" ? "register" : "login";
+  const [mode, setMode] = useState<"login" | "register" | "forgot">(urlMode);
+  const [role, setRole] = useState<PublicSignupRole>("farmer");
   const [name, setName] = useState("");
   const [stateRegion, setStateRegion] = useState("");
   const [district, setDistrict] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [specialization, setSpecialization] = useState("");
-  const [qualification, setQualification] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [infoMessage, setInfoMessage] = useState("");
+
+  useEffect(() => {
+    setMode((prev) => (prev === "forgot" ? prev : urlMode));
+  }, [urlMode]);
 
   useEffect(() => {
     if (user && profile) {
@@ -81,13 +107,20 @@ export function AuthPage() {
     }
   }, [user, profile, isAdmin, navigate]);
 
+  const switchMode = (nextMode: "login" | "register") => {
+    setMode(nextMode);
+    setSearchParams({ mode: nextMode }, { replace: true });
+    setError("");
+    setInfoMessage("");
+  };
+
   const formatAuthError = (err: unknown): string => {
     const msg = err instanceof Error ? err.message : String(err);
     if (
       msg.includes("auth/operation-not-allowed") ||
       msg.includes("FIREBASE_EMAIL_PASSWORD_DISABLED")
     ) {
-      return "Incorrect email or password, or no account exists with this email yet. Please check your details or click Sign Up.";
+      return "Incorrect email or password, or no account exists with this email yet. Please check your details or register below.";
     }
     if (
       msg.includes("auth/invalid-credential") ||
@@ -165,8 +198,6 @@ export function AuthPage() {
           role,
           state: stateRegion.trim(),
           district: district.trim(),
-          specialization: specialization.trim() || undefined,
-          qualification: qualification.trim() || undefined,
         });
       }
     } catch (err) {
@@ -181,7 +212,13 @@ export function AuthPage() {
     setInfoMessage("");
     setLoading(true);
     try {
-      await signInWithGoogle(role, stateRegion.trim(), district.trim());
+      const selectedRole: PublicSignupRole =
+        mode === "register" ? role : "farmer";
+      await signInWithGoogle(
+        selectedRole,
+        stateRegion.trim(),
+        district.trim()
+      );
     } catch (err) {
       setError(formatAuthError(err));
     } finally {
@@ -190,383 +227,400 @@ export function AuthPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[#FAF8F3] text-[#1B2A20] flex flex-col">
-      {/* Clean Auth Top Bar */}
-      <header className="h-16 px-4 md:px-8 border-b border-[#2D6A4F]/12 bg-white/80 backdrop-blur-md flex items-center justify-between gap-4">
-        <div className="flex items-center gap-2.5 text-[#2D6A4F] font-display font-bold text-lg">
-          <Sprout className="w-6 h-6 shrink-0" />
+    <div
+      className="relative min-h-screen w-full bg-cover bg-center text-[#1B2A20] flex flex-col overflow-x-hidden"
+      style={{ backgroundImage: `url(${authBg})` }}
+    >
+      {/* Blurred mint-cream glass overlay */}
+      <div
+        aria-hidden="true"
+        className="absolute inset-0 bg-gradient-to-br from-[#E3F1E6]/75 via-[#FAF8F5]/65 to-[#E3F1E6]/85 backdrop-blur-sm"
+      />
+
+      {/* Top header: BhoomiBandhu logo left, Language dropdown right */}
+      <header className="relative z-20 h-16 px-4 sm:px-8 flex items-center justify-between gap-4">
+        <Link
+          to="/"
+          className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-full bg-white/75 backdrop-blur-md border border-white/80 shadow-xs text-[#1B4332] font-display font-bold text-base sm:text-lg transition-transform duration-200 hover:scale-[1.02] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B4332]"
+        >
+          <Sprout className="w-5 h-5 shrink-0" aria-hidden="true" />
           <span>BhoomiBandhu</span>
-          <span className="hidden sm:inline text-xs font-normal text-[#4A5A4F] pl-1">
-            A Trusted Friend for Every Farmer
-          </span>
-        </div>
-        <div className="flex items-center gap-2 sm:gap-3">
-          <Link
-            to="/onboarding"
-            className="text-sm font-medium text-[#4A5A4F] hover:text-[#2D6A4F] whitespace-nowrap"
-          >
-            How it works
-          </Link>
+        </Link>
+
+        <div className="shrink-0">
           <LanguageSelector />
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-xl mx-auto px-4 md:px-8 py-6 md:py-10">
-        {/* Login / Sign Up Card */}
-        <section className="bg-white rounded-2xl border border-[#2D6A4F]/15 p-6 md:p-8 shadow-sm">
-          {/* Login / Sign Up Tabs */}
-          {mode !== "forgot" && (
-            <div
-              role="tablist"
-              aria-label="Authentication mode"
-              className="grid grid-cols-2 gap-1 p-1 rounded-xl bg-[#F2EFE6] mb-6"
-            >
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "login"}
-                onClick={() => {
-                  setMode("login");
-                  setError("");
-                  setInfoMessage("");
-                }}
-                className={`min-h-[42px] rounded-lg text-sm font-semibold transition-colors ${
-                  mode === "login"
-                    ? "bg-white text-[#1B2A20] shadow-sm"
-                    : "text-[#4A5A4F] hover:text-[#1B2A20]"
-                }`}
-              >
-                Log In
-              </button>
-              <button
-                type="button"
-                role="tab"
-                aria-selected={mode === "register"}
-                onClick={() => {
-                  setMode("register");
-                  setError("");
-                  setInfoMessage("");
-                }}
-                className={`min-h-[42px] rounded-lg text-sm font-semibold transition-colors ${
-                  mode === "register"
-                    ? "bg-white text-[#1B2A20] shadow-sm"
-                    : "text-[#4A5A4F] hover:text-[#1B2A20]"
-                }`}
-              >
-                Sign Up
-              </button>
-            </div>
-          )}
-
-          <h1 className="text-2xl font-display font-bold text-[#1B2A20]">
-            {mode === "login"
-              ? "Sign in to BhoomiBandhu"
-              : mode === "register"
-              ? "Create your BhoomiBandhu account"
-              : "Reset your password"}
-          </h1>
-          <p className="text-sm text-[#4A5A4F] mt-1 mb-6">
-            {mode === "login"
-              ? "Access your role workspace: Farmer, Warehouse Owner, Psychiatrist, Support Employee, or Admin."
-              : mode === "register"
-              ? "Choose your profile role so we personalize your tools and dashboard."
-              : "Enter your registered email address and we will send a reset link."}
-          </p>
-
-          {error && (
-            <div
-              role="alert"
-              className="mb-5 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm flex items-start gap-2.5"
-            >
-              <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
-              <span>{error}</span>
-            </div>
-          )}
-
-          {infoMessage && (
-            <div
-              role="status"
-              className="mb-5 p-3.5 rounded-xl bg-[#EAF4EE] border border-[#2D6A4F]/25 text-[#1B2A20] text-sm flex items-start gap-2.5"
-            >
-              <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#2D6A4F]" />
-              <span>{infoMessage}</span>
-            </div>
-          )}
-
-          {mode === "register" && (
-            <div className="mb-5">
-              <p className="text-sm font-semibold text-[#1B2A20] mb-2">
-                Select your profile role
+      {/* Centered frosted-glass split card */}
+      <main className="relative z-10 flex-1 w-full flex items-center justify-center px-4 py-6 sm:py-10">
+        <section
+          aria-label="Authentication"
+          className="
+            w-full max-w-4xl
+            bg-white/55 backdrop-blur-xl
+            border border-white/75
+            rounded-3xl p-3 sm:p-4 md:p-5
+            shadow-[0_24px_64px_rgba(27,67,50,0.18)]
+            grid grid-cols-1 md:grid-cols-12 gap-4 md:gap-5 items-stretch
+            animate-fade-slide-up
+          "
+        >
+          {/* ── Left Side: Form card (Warm Cream) ── */}
+          <div className="md:col-span-7 bg-[#FAF8F5]/90 rounded-2xl p-5 sm:p-7 border border-[#1B4332]/10 flex flex-col justify-between">
+            <div>
+              <h1 className="text-2xl sm:text-[26px] font-display font-bold text-[#1B4332]">
+                {mode === "login"
+                  ? "Welcome back"
+                  : mode === "register"
+                  ? "Create your account"
+                  : "Reset your password"}
+              </h1>
+              <p className="text-sm text-[#4A5A4F] mt-1 mb-5">
+                {mode === "login"
+                  ? "Sign in with Google or your email to continue."
+                  : mode === "register"
+                  ? "Choose your role and get started in seconds."
+                  : "Enter your registered email address and we will send a reset link."}
               </p>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                {SIGNUP_ROLES.map((item) => {
-                  const Icon = item.icon;
-                  const active = role === item.role;
-                  return (
-                    <button
-                      key={item.role}
-                      type="button"
-                      onClick={() => setRole(item.role)}
-                      className={`p-3.5 rounded-xl border text-left transition-colors ${
-                        active
-                          ? "border-[#2D6A4F] bg-[#EAF4EE]"
-                          : "border-[#2D6A4F]/20 bg-[#FAF8F3] hover:bg-[#F2EFE6]"
-                      }`}
-                    >
-                      <Icon className="w-5 h-5 text-[#2D6A4F] mb-1.5" />
-                      <p className="font-semibold text-sm text-[#1B2A20]">
-                        {item.title}
-                      </p>
-                      <p className="text-xs text-[#4A5A4F] mt-0.5 leading-snug">
-                        {item.desc}
-                      </p>
-                    </button>
-                  );
-                })}
-              </div>
-              <p className="text-xs text-[#4A5A4F] mt-2">
-                Support Desk employees are onboarded exclusively by the
-                Administrator and receive a one-time password via automated
-                no-reply email.
-              </p>
-            </div>
-          )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {mode === "register" && (
-              <>
+              {error && (
+                <div
+                  role="alert"
+                  className="mb-4 p-3.5 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm flex items-start gap-2.5"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5" />
+                  <span>{error}</span>
+                </div>
+              )}
+
+              {infoMessage && (
+                <div
+                  role="status"
+                  className="mb-4 p-3.5 rounded-xl bg-[#E3F1E6] border border-[#1B4332]/25 text-[#1B4332] text-sm flex items-start gap-2.5"
+                >
+                  <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5 text-[#1B4332]" />
+                  <span>{infoMessage}</span>
+                </div>
+              )}
+
+              {/* Role toggle (only in register mode) */}
+              {mode === "register" && (
+                <div className="mb-5">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-[#4A5A4F] mb-2">
+                    I am registering as
+                  </p>
+                  <div
+                    role="radiogroup"
+                    aria-label="Account role"
+                    className="grid grid-cols-2 gap-2.5"
+                  >
+                    {SIGNUP_ROLES.map((item) => {
+                      const Icon = item.icon;
+                      const active = role === item.role;
+                      return (
+                        <button
+                          key={item.role}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => setRole(item.role)}
+                          className={`min-h-[74px] p-3 rounded-xl border text-left transition-all duration-200 ${
+                            active
+                              ? "border-[#1B4332] bg-[#E3F1E6] ring-1 ring-[#1B4332]/30 shadow-xs"
+                              : "border-[#1B4332]/15 bg-white/80 hover:bg-[#E3F1E6]/45"
+                          }`}
+                        >
+                          <div className="flex items-center gap-2 mb-1">
+                            <Icon className="w-4 h-4 text-[#1B4332] shrink-0" />
+                            <span className="font-semibold text-sm text-[#1B2A20]">
+                              {item.title}
+                            </span>
+                          </div>
+                          <p className="text-xs text-[#4A5A4F] leading-snug">
+                            {item.desc}
+                          </p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Continue with Google at the top */}
+              {mode !== "forgot" && (
+                <>
+                  <button
+                    type="button"
+                    disabled={loading}
+                    onClick={handleGoogleSignIn}
+                    className="
+                      w-full min-h-[50px] px-4 rounded-xl
+                      border border-[#1B4332]/25 bg-white hover:bg-[#E3F1E6]/70
+                      disabled:opacity-60 text-[#1B2A20] font-semibold text-base
+                      flex items-center justify-center gap-3
+                      shadow-xs transition-all duration-200 hover:-translate-y-0.5
+                      focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B4332]
+                    "
+                  >
+                    <GoogleMark />
+                    <span>Continue with Google</span>
+                  </button>
+
+                  <div className="my-5 flex items-center gap-3 text-xs text-[#4A5A4F]">
+                    <div className="flex-1 h-px bg-[#1B4332]/15" />
+                    <span>or continue with email</span>
+                    <div className="flex-1 h-px bg-[#1B4332]/15" />
+                  </div>
+                </>
+              )}
+
+              {/* Email / Password form */}
+              <form onSubmit={handleSubmit} className="space-y-3.5">
+                {mode === "register" && (
+                  <>
+                    <div>
+                      <label
+                        htmlFor="auth-name"
+                        className="block text-sm font-medium text-[#1B2A20] mb-1.5"
+                      >
+                        Full Name
+                      </label>
+                      <input
+                        id="auth-name"
+                        type="text"
+                        value={name}
+                        onChange={(e) => setName(e.target.value)}
+                        placeholder="e.g. Rajesh Deshmukh"
+                        className="w-full h-11 px-4 rounded-xl bg-white border border-[#1B4332]/20 text-base focus:outline-none focus:ring-2 focus:ring-[#1B4332]/30"
+                      />
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label
+                          htmlFor="auth-state"
+                          className="block text-sm font-medium text-[#1B2A20] mb-1.5"
+                        >
+                          State / Region
+                        </label>
+                        <select
+                          id="auth-state"
+                          value={stateRegion}
+                          onChange={(e) => setStateRegion(e.target.value)}
+                          className="w-full h-11 px-3.5 rounded-xl bg-white border border-[#1B4332]/20 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B4332]/30"
+                        >
+                          <option value="">Select your state...</option>
+                          {INDIAN_STATES.filter((s) => s !== "All India").map(
+                            (s) => (
+                              <option key={s} value={s}>
+                                {s}
+                              </option>
+                            )
+                          )}
+                        </select>
+                      </div>
+                      <div>
+                        <label
+                          htmlFor="auth-district"
+                          className="block text-sm font-medium text-[#1B2A20] mb-1.5"
+                        >
+                          District (optional)
+                        </label>
+                        <input
+                          id="auth-district"
+                          type="text"
+                          value={district}
+                          onChange={(e) => setDistrict(e.target.value)}
+                          placeholder="e.g. Nashik, Ludhiana"
+                          className="w-full h-11 px-4 rounded-xl bg-white border border-[#1B4332]/20 text-sm focus:outline-none focus:ring-2 focus:ring-[#1B4332]/30"
+                        />
+                      </div>
+                    </div>
+                  </>
+                )}
+
                 <div>
                   <label
-                    htmlFor="auth-name"
+                    htmlFor="auth-email"
                     className="block text-sm font-medium text-[#1B2A20] mb-1.5"
                   >
-                    Full Name
+                    Email Address
                   </label>
                   <input
-                    id="auth-name"
-                    type="text"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. Rajesh Deshmukh"
-                    className="w-full h-12 px-4 rounded-xl bg-[#FAF8F3] border border-[#2D6A4F]/25 text-base focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/30"
+                    id="auth-email"
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="name@example.com"
+                    className="w-full h-11 px-4 rounded-xl bg-white border border-[#1B4332]/20 text-base focus:outline-none focus:ring-2 focus:ring-[#1B4332]/30"
                   />
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {mode !== "forgot" && (
                   <div>
-                    <label
-                      htmlFor="auth-state"
-                      className="block text-sm font-medium text-[#1B2A20] mb-1.5"
-                    >
-                      State / Region
-                    </label>
-                    <select
-                      id="auth-state"
-                      value={stateRegion}
-                      onChange={(e) => setStateRegion(e.target.value)}
-                      className="w-full h-12 px-3.5 rounded-xl bg-[#FAF8F3] border border-[#2D6A4F]/25 text-sm focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/30"
-                    >
-                      <option value="">Select your state...</option>
-                      {INDIAN_STATES.filter((s) => s !== "All India").map((s) => (
-                        <option key={s} value={s}>
-                          {s}
-                        </option>
-                      ))}
-                    </select>
+                    <div className="flex items-center justify-between mb-1.5">
+                      <label
+                        htmlFor="auth-password"
+                        className="block text-sm font-medium text-[#1B2A20]"
+                      >
+                        Password
+                      </label>
+                      {mode === "login" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setMode("forgot");
+                            setError("");
+                            setInfoMessage("");
+                          }}
+                          className="text-xs font-semibold text-[#1B4332] hover:underline"
+                        >
+                          Forgot password?
+                        </button>
+                      )}
+                    </div>
+                    <div className="relative">
+                      <input
+                        id="auth-password"
+                        type={showPassword ? "text" : "password"}
+                        value={password}
+                        onChange={(e) => setPassword(e.target.value)}
+                        placeholder="Minimum 6 characters"
+                        className="w-full h-11 pl-4 pr-12 rounded-xl bg-white border border-[#1B4332]/20 text-base focus:outline-none focus:ring-2 focus:ring-[#1B4332]/30"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowPassword((prev) => !prev)}
+                        aria-label={
+                          showPassword ? "Hide password" : "Show password"
+                        }
+                        className="min-h-[44px] min-w-[44px] absolute right-1 top-1/2 -translate-y-1/2 flex items-center justify-center text-[#4A5A4F] hover:text-[#1B2A20]"
+                      >
+                        {showPassword ? (
+                          <EyeOff className="w-4 h-4" />
+                        ) : (
+                          <Eye className="w-4 h-4" />
+                        )}
+                      </button>
+                    </div>
                   </div>
+                )}
+
+                {mode === "register" && (
                   <div>
                     <label
-                      htmlFor="auth-district"
+                      htmlFor="auth-confirm-password"
                       className="block text-sm font-medium text-[#1B2A20] mb-1.5"
                     >
-                      District / City (optional)
+                      Confirm Password
                     </label>
                     <input
-                      id="auth-district"
-                      type="text"
-                      value={district}
-                      onChange={(e) => setDistrict(e.target.value)}
-                      placeholder="e.g. Nashik, Ludhiana, Indore"
-                      className="w-full h-12 px-4 rounded-xl bg-[#FAF8F3] border border-[#2D6A4F]/25 text-sm focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/30"
+                      id="auth-confirm-password"
+                      type={showPassword ? "text" : "password"}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      placeholder="Re-enter password"
+                      className="w-full h-11 px-4 rounded-xl bg-white border border-[#1B4332]/20 text-base focus:outline-none focus:ring-2 focus:ring-[#1B4332]/30"
                     />
                   </div>
-                </div>
-              </>
-            )}
+                )}
 
-            {mode === "register" && role === "psychiatrist" && (
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label
-                    htmlFor="auth-qual"
-                    className="block text-sm font-medium text-[#1B2A20] mb-1.5"
-                  >
-                    Qualification
-                  </label>
-                  <input
-                    id="auth-qual"
-                    type="text"
-                    value={qualification}
-                    onChange={(e) => setQualification(e.target.value)}
-                    placeholder="e.g. MD Psychiatry"
-                    className="w-full h-12 px-4 rounded-xl bg-[#FAF8F3] border border-[#2D6A4F]/25 text-sm focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/30"
-                  />
-                </div>
-                <div>
-                  <label
-                    htmlFor="auth-spec"
-                    className="block text-sm font-medium text-[#1B2A20] mb-1.5"
-                  >
-                    Specialization
-                  </label>
-                  <input
-                    id="auth-spec"
-                    type="text"
-                    value={specialization}
-                    onChange={(e) => setSpecialization(e.target.value)}
-                    placeholder="e.g. Rural Stress & Sleep"
-                    className="w-full h-12 px-4 rounded-xl bg-[#FAF8F3] border border-[#2D6A4F]/25 text-sm focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/30"
-                  />
-                </div>
-              </div>
-            )}
+                <button
+                  type="submit"
+                  disabled={loading}
+                  className="
+                    w-full min-h-[48px] mt-1 rounded-xl
+                    bg-[#1B4332] hover:bg-[#143326] disabled:opacity-60
+                    text-white font-semibold text-base
+                    flex items-center justify-center gap-2
+                    shadow-sm transition-all duration-200 hover:-translate-y-0.5
+                    focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#1B4332]
+                  "
+                >
+                  {mode === "login" ? (
+                    <>
+                      <LogIn className="w-5 h-5" />
+                      <span>{loading ? "Logging in..." : "Log In"}</span>
+                    </>
+                  ) : mode === "register" ? (
+                    <>
+                      <UserPlus className="w-5 h-5" />
+                      <span>
+                        {loading ? "Creating account..." : "Create Account"}
+                      </span>
+                    </>
+                  ) : (
+                    <span>
+                      {loading ? "Sending link..." : "Send Reset Link"}
+                    </span>
+                  )}
+                </button>
+              </form>
+            </div>
 
-            <div>
-              <label
-                htmlFor="auth-email"
-                className="block text-sm font-medium text-[#1B2A20] mb-1.5"
-              >
-                Email Address
-              </label>
-              <input
-                id="auth-email"
-                type="email"
-                value={email}
-                onChange={(e) => setEmail(e.target.value)}
-                placeholder="name@example.com"
-                className="w-full h-12 px-4 rounded-xl bg-[#FAF8F3] border border-[#2D6A4F]/25 text-base focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/30"
+            {/* Bottom mode switch link */}
+            <div className="mt-6 pt-4 border-t border-[#1B4332]/10 text-center">
+              {mode === "login" ? (
+                <p className="text-sm text-[#4A5A4F]">
+                  Don&apos;t have an account yet?{" "}
+                  <button
+                    type="button"
+                    onClick={() => switchMode("register")}
+                    className="font-semibold text-[#1B4332] hover:underline"
+                  >
+                    Register for free
+                  </button>
+                </p>
+              ) : mode === "register" ? (
+                <p className="text-sm text-[#4A5A4F]">
+                  Already have an account?{" "}
+                  <button
+                    type="button"
+                    onClick={() => switchMode("login")}
+                    className="font-semibold text-[#1B4332] hover:underline"
+                  >
+                    Log In
+                  </button>
+                </p>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => switchMode("login")}
+                  className="text-sm font-semibold text-[#1B4332] hover:underline"
+                >
+                  Back to Log In
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* ── Right Side: Friendly Farmer Mascot & Tagline (md: screens) ── */}
+          <div
+            className="
+              hidden md:flex md:col-span-5
+              rounded-2xl bg-[#E3F1E6]/90 border border-[#1B4332]/12
+              p-6 flex-col items-center justify-center text-center gap-6
+              relative overflow-hidden
+            "
+          >
+            <div className="relative w-56 h-56 rounded-3xl overflow-hidden shadow-[0_14px_34px_rgba(27,67,50,0.14)] border-2 border-white/85 bg-[#E3F1E6] animate-float">
+              <img
+                src={farmerMascot}
+                alt="Friendly illustrated Indian farmer holding golden wheat crops"
+                className="w-full h-full object-cover"
               />
             </div>
 
-            {mode !== "forgot" && (
-              <div>
-                <label
-                  htmlFor="auth-password"
-                  className="block text-sm font-medium text-[#1B2A20] mb-1.5"
-                >
-                  Password
-                </label>
-                <div className="relative">
-                  <input
-                    id="auth-password"
-                    type={showPassword ? "text" : "password"}
-                    value={password}
-                    onChange={(e) => setPassword(e.target.value)}
-                    placeholder="Minimum 6 characters"
-                    className="w-full h-12 pl-4 pr-12 rounded-xl bg-[#FAF8F3] border border-[#2D6A4F]/25 text-base focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/30"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowPassword((prev) => !prev)}
-                    aria-label={showPassword ? "Hide password" : "Show password"}
-                    className="min-h-[44px] min-w-[44px] absolute right-1 top-1/2 -translate-y-1/2 flex items-center justify-center text-[#4A5A4F] hover:text-[#1B2A20]"
-                  >
-                    {showPassword ? (
-                      <EyeOff className="w-5 h-5" />
-                    ) : (
-                      <Eye className="w-5 h-5" />
-                    )}
-                  </button>
-                </div>
-              </div>
-            )}
-
-            {mode === "register" && (
-              <div>
-                <label
-                  htmlFor="auth-confirm-password"
-                  className="block text-sm font-medium text-[#1B2A20] mb-1.5"
-                >
-                  Confirm Password
-                </label>
-                <input
-                  id="auth-confirm-password"
-                  type={showPassword ? "text" : "password"}
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  placeholder="Re-enter password"
-                  className="w-full h-12 px-4 rounded-xl bg-[#FAF8F3] border border-[#2D6A4F]/25 text-base focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/30"
-                />
-              </div>
-            )}
-
-            <button
-              type="submit"
-              disabled={loading}
-              className="w-full min-h-[48px] rounded-xl bg-[#E9A23B] hover:bg-[#DC9428] disabled:opacity-60 text-[#1B2A20] font-semibold text-base flex items-center justify-center gap-2 transition-colors"
-            >
-              {mode === "login" ? (
-                <>
-                  <LogIn className="w-5 h-5" />
-                  <span>{loading ? "Logging in..." : "Log In"}</span>
-                </>
-              ) : mode === "register" ? (
-                <>
-                  <UserPlus className="w-5 h-5" />
-                  <span>{loading ? "Creating account..." : "Create Account"}</span>
-                </>
-              ) : (
-                <span>{loading ? "Sending link..." : "Send Reset Link"}</span>
-              )}
-            </button>
-          </form>
-
-          {mode === "login" && (
-            <div className="mt-3 text-right">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("forgot");
-                  setError("");
-                  setInfoMessage("");
-                }}
-                className="text-sm font-medium text-[#2D6A4F] hover:underline"
-              >
-                Forgot password?
-              </button>
+            <div className="space-y-2 max-w-xs">
+              <p className="font-display font-bold text-xl text-[#1B4332] leading-snug">
+                A Trusted Friend for Every Farmer
+              </p>
+              <p className="text-sm text-[#4A5A4F] leading-relaxed">
+                Schemes, crop guidance, nearby godowns, and Kisan support in your regional language.
+              </p>
             </div>
-          )}
-
-          {mode === "forgot" && (
-            <div className="mt-4 text-center">
-              <button
-                type="button"
-                onClick={() => {
-                  setMode("login");
-                  setError("");
-                  setInfoMessage("");
-                }}
-                className="text-sm font-semibold text-[#2D6A4F] hover:underline"
-              >
-                Back to Log In
-              </button>
-            </div>
-          )}
-
-          <div className="my-5 flex items-center gap-3 text-xs text-[#4A5A4F]">
-            <div className="flex-1 h-px bg-[#2D6A4F]/15" />
-            <span>or continue with Google</span>
-            <div className="flex-1 h-px bg-[#2D6A4F]/15" />
           </div>
-
-          <button
-            type="button"
-            disabled={loading}
-            onClick={handleGoogleSignIn}
-            className="w-full min-h-[48px] rounded-xl border border-[#2D6A4F] text-[#2D6A4F] hover:bg-[#EAF4EE] font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
-          >
-            <span>Continue with Google</span>
-          </button>
         </section>
       </main>
     </div>
