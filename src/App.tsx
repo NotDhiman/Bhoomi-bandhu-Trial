@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider, useAuth } from "./context/AuthContext";
 import { LanguageProvider } from "./context/LanguageContext";
@@ -12,7 +12,6 @@ import { Layout } from "./components/Layout";
 import { SplashOnboardingPage } from "./pages/SplashOnboardingPage";
 import { AuthPage } from "./pages/AuthPage";
 import { DashboardPage } from "./pages/DashboardPage";
-import { WarehouseOwnerDashboardPage } from "./pages/WarehouseOwnerDashboardPage";
 import { ServicesHubPage } from "./pages/ServicesHubPage";
 import { SearchPage } from "./pages/SearchPage";
 import { SchemesPage } from "./pages/SchemesPage";
@@ -23,18 +22,55 @@ import { WarehouseDetailPage } from "./pages/WarehouseDetailPage";
 import { BookingFormPage } from "./pages/BookingFormPage";
 import { InsurancePage } from "./pages/InsurancePage";
 import { LoansPage } from "./pages/LoansPage";
-import { CropAdvisorPage } from "./pages/CropAdvisorPage";
-import { AiChatPage } from "./pages/AiChatPage";
-import { WellBeingPage } from "./pages/WellBeingPage";
-import { ProfilePage } from "./pages/ProfilePage";
 import { NotificationsPage } from "./pages/NotificationsPage";
 import { HelpPage } from "./pages/HelpPage";
-import { AdminPage } from "./pages/AdminPage";
-import { PsychiatristPortalPage } from "./pages/PsychiatristPortalPage";
-import { SupportEmployeePage } from "./pages/SupportEmployeePage";
 import { ForcePasswordChangePage } from "./pages/ForcePasswordChangePage";
 import { getDefaultRouteForRole } from "./utils/roles";
 import { Sprout } from "lucide-react";
+
+const AdminPage = lazy(() =>
+  import("./pages/AdminPage").then((m) => ({ default: m.AdminPage }))
+);
+const SupportEmployeePage = lazy(() =>
+  import("./pages/SupportEmployeePage").then((m) => ({
+    default: m.SupportEmployeePage,
+  }))
+);
+const PsychiatristPortalPage = lazy(() =>
+  import("./pages/PsychiatristPortalPage").then((m) => ({
+    default: m.PsychiatristPortalPage,
+  }))
+);
+const WarehouseOwnerDashboardPage = lazy(() =>
+  import("./pages/WarehouseOwnerDashboardPage").then((m) => ({
+    default: m.WarehouseOwnerDashboardPage,
+  }))
+);
+const CropAdvisorPage = lazy(() =>
+  import("./pages/CropAdvisorPage").then((m) => ({
+    default: m.CropAdvisorPage,
+  }))
+);
+const AiChatPage = lazy(() =>
+  import("./pages/AiChatPage").then((m) => ({ default: m.AiChatPage }))
+);
+const WellBeingPage = lazy(() =>
+  import("./pages/WellBeingPage").then((m) => ({ default: m.WellBeingPage }))
+);
+const ProfilePage = lazy(() =>
+  import("./pages/ProfilePage").then((m) => ({ default: m.ProfilePage }))
+);
+
+function PageLoader() {
+  return (
+    <div className="min-h-[60vh] flex flex-col items-center justify-center gap-3 text-[#2D6A4F]">
+      <Sprout className="w-7 h-7 animate-pulse" />
+      <p className="font-display font-medium text-sm text-[#1B2A20]">
+        Loading page...
+      </p>
+    </div>
+  );
+}
 
 function AppRoutes() {
   const { user, profile, authReady, isAdmin } = useAuth();
@@ -80,6 +116,7 @@ function AppRoutes() {
         path="/*"
         element={
           <Layout>
+            <Suspense fallback={<PageLoader />}>
             {isAdmin ? (
               <Routes>
                 <Route path="/" element={<Navigate to="/admin" replace />} />
@@ -225,6 +262,7 @@ function AppRoutes() {
                 />
               </Routes>
             )}
+            </Suspense>
           </Layout>
         }
       />

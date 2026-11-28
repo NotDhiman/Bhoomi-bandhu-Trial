@@ -35,7 +35,7 @@ export function WarehouseDetailPage() {
     <div className="max-w-4xl mx-auto space-y-6">
       <div className="relative rounded-2xl overflow-hidden border border-[#2D6A4F]/15 bg-[#EAF4EE] h-52 md:h-72">
         <img
-          src="/src/assets/images/warehouse_grain_1795276858464.jpg"
+          src="/src/assets/images/warehouse_grain.webp"
           alt={warehouse.name}
           referrerPolicy="no-referrer"
           className="w-full h-full object-cover"

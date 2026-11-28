@@ -205,7 +205,7 @@ export function WarehouseOwnerDashboardPage() {
 
         <div className="lg:col-span-5 rounded-2xl overflow-hidden border border-[#2D6A4F]/15 bg-[#1B2A20] relative min-h-[220px]">
           <img
-            src="/src/assets/images/warehouse_grain_1795276858464.jpg"
+            src="/src/assets/images/warehouse_grain.webp"
             alt="Commercial agricultural grain warehouse bays"
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover lg:h-full"

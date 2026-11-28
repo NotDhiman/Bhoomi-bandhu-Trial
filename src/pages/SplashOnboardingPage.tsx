@@ -61,7 +61,7 @@ export function SplashOnboardingPage() {
         <div className="max-w-3xl w-full mx-auto grid grid-cols-1 md:grid-cols-2 gap-8 items-center py-8">
           <div className="rounded-2xl overflow-hidden bg-[#EAF4EE] border border-[#2D6A4F]/15 aspect-[4/3]">
             <img
-              src="/src/assets/images/onboarding_farmer_1795276857907.jpg"
+              src="/src/assets/images/onboarding_farmer.webp"
               alt="Indian farmer checking agricultural schemes and storage on a smartphone"
               referrerPolicy="no-referrer"
               className="w-full h-full object-cover"

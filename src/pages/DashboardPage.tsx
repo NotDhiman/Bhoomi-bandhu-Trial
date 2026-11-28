@@ -181,7 +181,7 @@ export function DashboardPage() {
 
         <div className="lg:col-span-5 rounded-2xl overflow-hidden border border-[#2D6A4F]/15 bg-white relative min-h-[220px]">
           <img
-            src="/src/assets/images/hero_farmland_1795276858314.jpg"
+            src="/src/assets/images/hero_farmland.webp"
             alt="Green Indian agricultural fields at sunrise"
             referrerPolicy="no-referrer"
             className="w-full h-full object-cover lg:h-full"
