@@ -16,7 +16,6 @@ import {
   createUserWithEmailAndPassword,
   getAuth,
   onAuthStateChanged,
-  signInWithEmailAndPassword,
   signInWithPopup,
   signOut,
   updatePassword,
@@ -24,17 +23,12 @@ import {
   type User,
 } from "firebase/auth";
 import {
-  addDoc,
-  collection,
-  deleteDoc,
   doc,
   getDoc,
   onSnapshot,
-  query,
   serverTimestamp,
   setDoc,
   updateDoc,
-  where,
 } from "firebase/firestore";
 import firebaseConfig from "../../firebase-applet-config.json";
 import {
@@ -83,10 +77,78 @@ import {
   type PsychiatristSettingsPayload,
 } from "../utils/psychiatristSettings";
 import { validateWarehouseUpdateInput } from "../utils/warehouseDashboard";
-import { parseFirestoreTimestampToIso } from "../utils/supportTicketStats";
 import { getSafeExternalUrl } from "../utils/safeUrl";
 
+// Re-export domain types for backward compatibility across the app
 export type { UserRole } from "../utils/roles";
+export type {
+  UserProfileData,
+  SupportEmployeeRecord,
+  AutomatedMailRecord,
+  SavedSchemeRecord,
+  NotificationRecord,
+} from "../services/userService";
+export type { BookingRecord } from "../services/warehouseService";
+export type { SupportTicketRecord } from "../services/ticketService";
+export type { ConsultationRecord } from "../services/wellbeingService";
+
+// Service imports
+import {
+  type BookingRecord,
+  readStoredDemoWarehouses,
+  writeStoredDemoWarehouses,
+  subscribeWarehouses,
+  subscribeUserBookings,
+  subscribeOwnerBookings,
+  subscribeAllBookings,
+  createWarehouseBookingFirestore,
+  updateBookingStatusFirestore,
+  createWarehouseListingFirestore,
+  updateWarehouseListingFirestore,
+} from "../services/warehouseService";
+import {
+  type SupportTicketRecord,
+  subscribeUserTickets,
+  subscribeStaffTickets,
+  submitSupportTicketFirestore,
+  updateSupportTicketFirestore,
+} from "../services/ticketService";
+import {
+  type ConsultationRecord,
+  readPsychPrefsMap,
+  writePsychPrefsMap,
+  subscribePsychiatrists,
+  subscribeUserConsultations,
+  subscribePsychiatristRequests,
+  subscribeAllConsultations,
+  bookPsychiatristSessionFirestore,
+  updateConsultationStatusFirestore,
+  savePsychiatristProfileFirestore,
+} from "../services/wellbeingService";
+import {
+  type UserProfileData,
+  type SupportEmployeeRecord,
+  type AutomatedMailRecord,
+  type SavedSchemeRecord,
+  type NotificationRecord,
+  readStoredLocalUsers,
+  writeStoredLocalUsers,
+  subscribeAllUsers,
+  subscribeSupportEmployees,
+  subscribeMailOutbox,
+  subscribeUserNotifications,
+  subscribeSavedSchemes,
+  subscribePartnerCompanies,
+  updateUserProfileFirestore,
+  adminUpdateUserRoleFirestore,
+  markNotificationReadFirestore,
+  saveSchemeFirestore,
+  deleteSavedSchemeFirestore,
+  addPartnerCompanyFirestore,
+  togglePartnerCompanyStatusFirestore,
+  deletePartnerCompanyFirestore,
+  createSupportEmployeeFirestore,
+} from "../services/userService";
 
 export interface AuthUserSummary {
   uid: string;
@@ -94,114 +156,6 @@ export interface AuthUserSummary {
   displayName: string;
   emailVerified: boolean;
   isDemoSession?: boolean;
-}
-
-export interface UserProfileData {
-  uid: string;
-  name: string;
-  email: string;
-  role: UserRole;
-  phone: string;
-  state: string;
-  district: string;
-  landSizeAcres: number;
-  primaryCrops: string[];
-  specialization?: string;
-  qualification?: string;
-  department?: string;
-  availableForConsult?: boolean;
-  notificationsEnabled: boolean;
-  mustChangePassword?: boolean;
-}
-
-export interface SupportEmployeeRecord {
-  id: string;
-  uid: string;
-  name: string;
-  email: string;
-  department: string;
-  status: "pending_first_login" | "active";
-  mustChangePassword: boolean;
-  emailDeliveryStatus: "sent" | "outbox_generated";
-  lastEmailSubject?: string;
-  createdBy: string;
-  createdAtLabel: string;
-}
-
-export interface AutomatedMailRecord {
-  id: string;
-  fromAddress: string;
-  replyTo: string;
-  toEmail: string;
-  employeeName: string;
-  subject: string;
-  bodyPreview: string;
-  deliveryMode: "smtp" | "outbox_generated";
-  sentAtLabel: string;
-}
-
-export interface SavedSchemeRecord {
-  id: string;
-  userId: string;
-  schemeId: string;
-  schemeName: string;
-  category: string;
-}
-
-export interface BookingRecord {
-  id: string;
-  farmerId: string;
-  farmerName: string;
-  warehouseId: string;
-  warehouseOwnerId: string;
-  warehouseName: string;
-  cropType: string;
-  quantity: number;
-  unit: "kg" | "quintal" | "ton";
-  startDate: string;
-  durationMonths: number;
-  estimatedCostInr: number;
-  notes?: string;
-  status: "pending" | "approved" | "rejected" | "cancelled";
-}
-
-export interface NotificationRecord {
-  id: string;
-  userId: string;
-  category: "scheme" | "warehouse" | "system";
-  title: string;
-  description: string;
-  read: boolean;
-}
-
-export interface SupportTicketRecord {
-  id: string;
-  userId: string;
-  category: "support" | "complaint" | "wellbeing";
-  subject: string;
-  message: string;
-  priority?: "normal" | "urgent";
-  assignedEmployeeId?: string;
-  assignedEmployeeName?: string;
-  employeeReply?: string;
-  status: "open" | "in_review" | "resolved";
-  createdAtIso?: string;
-  updatedAtIso?: string;
-}
-
-export interface ConsultationRecord {
-  id: string;
-  farmerId: string;
-  farmerName: string;
-  farmerState?: string;
-  psychiatristId: string;
-  psychiatristName: string;
-  preferredSlot: string;
-  language: string;
-  concernTopic: string;
-  notes: string;
-  doctorResponse?: string;
-  status: "requested" | "scheduled" | "completed" | "cancelled";
 }
 
 interface AuthContextValue {
@@ -410,7 +364,6 @@ function buildInitialDemoUsers(): UserProfileData[] {
 
 const ACTIVE_SESSION_KEY = "bhoomi_active_session_v1";
 const LOCAL_ACCOUNTS_KEY = "bhoomi_local_accounts_v1";
-const LOCAL_USERS_KEY = "bhoomi_local_users_v1";
 
 function readStoredSession(): DemoAccountCredential | null {
   try {
@@ -452,71 +405,6 @@ function readLocalAuthRecords(): StoredLocalAuthRecord[] {
 function writeLocalAuthRecords(records: StoredLocalAuthRecord[]) {
   try {
     window.localStorage.setItem(LOCAL_ACCOUNTS_KEY, JSON.stringify(records));
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
-function readStoredLocalUsers(): UserProfileData[] {
-  try {
-    const raw = window.localStorage.getItem(LOCAL_USERS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as UserProfileData[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-const PSYCH_PREFS_KEY = "bhoomi_psych_prefs_v1";
-
-function readPsychPrefsMap(): Record<string, Partial<PsychiatristProfileItem>> {
-  try {
-    const raw = window.localStorage.getItem(PSYCH_PREFS_KEY);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw) as unknown;
-    return parsed && typeof parsed === "object"
-      ? (parsed as Record<string, Partial<PsychiatristProfileItem>>)
-      : {};
-  } catch {
-    return {};
-  }
-}
-
-function writePsychPrefsMap(
-  prefs: Record<string, Partial<PsychiatristProfileItem>>
-) {
-  try {
-    window.localStorage.setItem(PSYCH_PREFS_KEY, JSON.stringify(prefs));
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
-const DEMO_WAREHOUSES_KEY = "bhoomi_demo_warehouses_v1";
-
-function readStoredDemoWarehouses(): WarehouseItem[] {
-  try {
-    const raw = window.localStorage.getItem(DEMO_WAREHOUSES_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as unknown;
-    return Array.isArray(parsed) ? (parsed as WarehouseItem[]) : [];
-  } catch {
-    return [];
-  }
-}
-
-function writeStoredDemoWarehouses(items: WarehouseItem[]) {
-  try {
-    window.localStorage.setItem(DEMO_WAREHOUSES_KEY, JSON.stringify(items));
-  } catch {
-    // ignore storage quota errors
-  }
-}
-
-function writeStoredLocalUsers(users: UserProfileData[]) {
-  try {
-    window.localStorage.setItem(LOCAL_USERS_KEY, JSON.stringify(users));
   } catch {
     // ignore storage quota errors
   }
@@ -642,7 +530,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             mustChangePassword: false,
             emailDeliveryStatus: "sent",
             lastEmailSubject:
-              "Access Granted â€” BhoomiBandhu Support Desk (Active)",
+              "Access Granted — BhoomiBandhu Support Desk (Active)",
             createdBy: "admin-bootstrap",
             createdAtLabel: "Active Employee",
           },
@@ -722,91 +610,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   // Public non-PII listeners (warehouses, partner companies, psychiatrists)
   useEffect(() => {
-    const unsubWh = onSnapshot(
-      collection(db, "warehouses"),
-      (snapshot) => {
-        const loaded: WarehouseItem[] = snapshot.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            ownerId: String(data.ownerId || ""),
-            name: String(data.name || ""),
-            cityState: String(data.cityState || ""),
-            distanceKm: Number(data.distanceKm ?? 5.5),
-            totalCapacityMt: Number(data.totalCapacityMt ?? 500),
-            availableCapacityMt: Number(data.availableCapacityMt ?? 200),
-            pricePerQuintalMonth: Number(data.pricePerQuintalMonth ?? 20),
-            rating: 4.7,
-            facilities: Array.isArray(data.facilities)
-              ? data.facilities.map(String)
-              : ["Dry Grain Storage"],
-            description: String(data.description || ""),
-            status: data.status === "paused" ? "paused" : "active",
-            mapX: 52,
-            mapY: 42,
-            isCatalog: false,
-          };
-        });
-        setFirestoreWarehouses(loaded);
-      },
-      (err) => {
-        console.warn("Warehouses listener notice:", err.message);
-      }
-    );
-
-    const unsubCompanies = onSnapshot(
-      collection(db, "partner_companies"),
-      (snapshot) => {
-        const loaded: PartnerCompanyItem[] = snapshot.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            name: String(data.name || ""),
-            category: data.category === "insurance" ? "insurance" : "loan",
-            interestOrPremium: String(data.interestOrPremium || ""),
-            coverageOrLimit: String(data.coverageOrLimit || ""),
-            eligibilitySummary: String(data.eligibilitySummary || ""),
-            contactHelpline: String(data.contactHelpline || ""),
-            websiteUrl: data.websiteUrl ? String(data.websiteUrl) : undefined,
-            status: data.status === "paused" ? "paused" : "active",
-            createdBy: String(data.createdBy || ""),
-          };
-        });
-        setFirestoreCompanies(loaded);
-      },
-      (err) => {
-        console.warn("Partner companies listener notice:", err.message);
-      }
-    );
-
-    const unsubPsych = onSnapshot(
-      collection(db, "psychiatrists"),
-      (snapshot) => {
-        const loaded: PsychiatristProfileItem[] = snapshot.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            userId: String(data.userId || d.id),
-            name: String(data.name || ""),
-            qualification: String(data.qualification || "MD Psychiatry"),
-            specialization: String(
-              data.specialization || "Farmer Mental Health & Stress Support"
-            ),
-            languages: Array.isArray(data.languages)
-              ? data.languages.map(String)
-              : ["Hindi", "English"],
-            experienceYears: Number(data.experienceYears ?? 5),
-            state: String(data.state || "India"),
-            bio: String(data.bio || ""),
-            availableForConsult: data.availableForConsult !== false,
-          };
-        });
-        setFirestorePsychiatrists(loaded);
-      },
-      (err) => {
-        console.warn("Psychiatrists listener notice:", err.message);
-      }
-    );
+    const unsubWh = subscribeWarehouses(db, setFirestoreWarehouses);
+    const unsubCompanies = subscribePartnerCompanies(db, setFirestoreCompanies);
+    const unsubPsych = subscribePsychiatrists(db, setFirestorePsychiatrists);
 
     return () => {
       unsubWh();
@@ -978,227 +784,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         )
     );
 
-    const unsubSaved = onSnapshot(
-      query(
-        collection(db, "saved_schemes"),
-        where("userId", "==", firebaseUser.uid)
-      ),
-      (snap) => {
-        setSavedSchemes(
-          snap.docs.map((d) => {
-            const data = d.data();
-            return {
-              id: d.id,
-              userId: String(data.userId),
-              schemeId: String(data.schemeId),
-              schemeName: String(data.schemeName),
-              category: String(data.category),
-            };
-          })
-        );
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, "saved_schemes")
+    const unsubSaved = subscribeSavedSchemes(
+      db,
+      firebaseUser.uid,
+      setSavedSchemes
     );
-
-    const unsubBookings = onSnapshot(
-      query(
-        collection(db, "bookings"),
-        where("farmerId", "==", firebaseUser.uid)
-      ),
-      (snap) => {
-        setBookings(
-          snap.docs.map((d) => {
-            const data = d.data();
-            return {
-              id: d.id,
-              farmerId: String(data.farmerId),
-              farmerName: String(data.farmerName),
-              warehouseId: String(data.warehouseId),
-              warehouseOwnerId: String(data.warehouseOwnerId),
-              warehouseName: String(data.warehouseName),
-              cropType: String(data.cropType),
-              quantity: Number(data.quantity),
-              unit: data.unit,
-              startDate: String(data.startDate),
-              durationMonths: Number(data.durationMonths),
-              estimatedCostInr: Number(data.estimatedCostInr),
-              notes: data.notes ? String(data.notes) : undefined,
-              status: data.status,
-            };
-          })
-        );
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, "bookings")
+    const unsubBookings = subscribeUserBookings(
+      db,
+      firebaseUser.uid,
+      setBookings
     );
-
-    const unsubOwnerBookings = onSnapshot(
-      query(
-        collection(db, "bookings"),
-        where("warehouseOwnerId", "==", firebaseUser.uid)
-      ),
-      (snap) => {
-        setOwnerIncomingBookings(
-          snap.docs.map((d) => {
-            const data = d.data();
-            return {
-              id: d.id,
-              farmerId: String(data.farmerId),
-              farmerName: String(data.farmerName),
-              warehouseId: String(data.warehouseId),
-              warehouseOwnerId: String(data.warehouseOwnerId),
-              warehouseName: String(data.warehouseName),
-              cropType: String(data.cropType),
-              quantity: Number(data.quantity),
-              unit: data.unit,
-              startDate: String(data.startDate),
-              durationMonths: Number(data.durationMonths),
-              estimatedCostInr: Number(data.estimatedCostInr),
-              notes: data.notes ? String(data.notes) : undefined,
-              status: data.status,
-            };
-          })
-        );
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, "bookings")
+    const unsubOwnerBookings = subscribeOwnerBookings(
+      db,
+      firebaseUser.uid,
+      setOwnerIncomingBookings
     );
-
-    const unsubConsultations = onSnapshot(
-      query(
-        collection(db, "psychiatrist_consultations"),
-        where("farmerId", "==", firebaseUser.uid)
-      ),
-      (snap) => {
-        setFarmerConsultations(
-          snap.docs.map((d) => {
-            const data = d.data();
-            return {
-              id: d.id,
-              farmerId: String(data.farmerId),
-              farmerName: String(data.farmerName),
-              farmerState: data.farmerState
-                ? String(data.farmerState)
-                : undefined,
-              psychiatristId: String(data.psychiatristId),
-              psychiatristName: String(data.psychiatristName),
-              preferredSlot: String(data.preferredSlot),
-              language: String(data.language),
-              concernTopic: String(data.concernTopic),
-              notes: String(data.notes),
-              doctorResponse: data.doctorResponse
-                ? String(data.doctorResponse)
-                : undefined,
-              status: data.status,
-            };
-          })
-        );
-      },
-      (err) =>
-        handleFirestoreError(
-          err,
-          OperationType.LIST,
-          "psychiatrist_consultations"
-        )
+    const unsubConsultations = subscribeUserConsultations(
+      db,
+      firebaseUser.uid,
+      setFarmerConsultations
     );
-
-    const unsubPsychRequests = onSnapshot(
-      query(
-        collection(db, "psychiatrist_consultations"),
-        where("psychiatristId", "==", firebaseUser.uid)
-      ),
-      (snap) => {
-        setPsychiatristRequests(
-          snap.docs.map((d) => {
-            const data = d.data();
-            return {
-              id: d.id,
-              farmerId: String(data.farmerId),
-              farmerName: String(data.farmerName),
-              farmerState: data.farmerState
-                ? String(data.farmerState)
-                : undefined,
-              psychiatristId: String(data.psychiatristId),
-              psychiatristName: String(data.psychiatristName),
-              preferredSlot: String(data.preferredSlot),
-              language: String(data.language),
-              concernTopic: String(data.concernTopic),
-              notes: String(data.notes),
-              doctorResponse: data.doctorResponse
-                ? String(data.doctorResponse)
-                : undefined,
-              status: data.status,
-            };
-          })
-        );
-      },
-      (err) =>
-        handleFirestoreError(
-          err,
-          OperationType.LIST,
-          "psychiatrist_consultations"
-        )
+    const unsubPsychRequests = subscribePsychiatristRequests(
+      db,
+      firebaseUser.uid,
+      setPsychiatristRequests
     );
-
-    const unsubNotifs = onSnapshot(
-      query(
-        collection(db, "notifications"),
-        where("userId", "==", firebaseUser.uid)
-      ),
-      (snap) => {
-        setNotifications(
-          snap.docs.map((d) => {
-            const data = d.data();
-            return {
-              id: d.id,
-              userId: String(data.userId),
-              category: data.category,
-              title: String(data.title),
-              description: String(data.description),
-              read: Boolean(data.read),
-            };
-          })
-        );
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, "notifications")
+    const unsubNotifs = subscribeUserNotifications(
+      db,
+      firebaseUser.uid,
+      setNotifications
     );
-
-    const unsubTickets = onSnapshot(
-      query(
-        collection(db, "support_tickets"),
-        where("userId", "==", firebaseUser.uid)
-      ),
-      (snap) => {
-        setSupportTickets(
-          snap.docs.map((d) => {
-            const data = d.data();
-            return {
-              id: d.id,
-              userId: String(data.userId),
-              category:
-                data.category === "complaint"
-                  ? "complaint"
-                  : data.category === "wellbeing"
-                  ? "wellbeing"
-                  : "support",
-              subject: String(data.subject),
-              message: String(data.message),
-              priority: data.priority === "urgent" ? "urgent" : "normal",
-              assignedEmployeeId: data.assignedEmployeeId
-                ? String(data.assignedEmployeeId)
-                : undefined,
-              assignedEmployeeName: data.assignedEmployeeName
-                ? String(data.assignedEmployeeName)
-                : undefined,
-              employeeReply: data.employeeReply
-                ? String(data.employeeReply)
-                : undefined,
-              status: data.status,
-              createdAtIso: parseFirestoreTimestampToIso(data.createdAt),
-              updatedAtIso: parseFirestoreTimestampToIso(data.updatedAt),
-            };
-          })
-        );
-      },
-      (err) => handleFirestoreError(err, OperationType.LIST, "support_tickets")
+    const unsubTickets = subscribeUserTickets(
+      db,
+      firebaseUser.uid,
+      setSupportTickets
     );
 
     return () => {
@@ -1220,225 +839,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     const unsubs: Array<() => void> = [];
 
     if (firebaseAdmin || isStaff) {
-      unsubs.push(
-        onSnapshot(
-          collection(db, "support_tickets"),
-          (snap) => {
-            setStaffTickets(
-              snap.docs.map((d) => {
-                const data = d.data();
-                return {
-                  id: d.id,
-                  userId: String(data.userId),
-                  category:
-                    data.category === "complaint"
-                      ? "complaint"
-                      : data.category === "wellbeing"
-                      ? "wellbeing"
-                      : "support",
-                  subject: String(data.subject),
-                  message: String(data.message),
-                  priority: data.priority === "urgent" ? "urgent" : "normal",
-                  assignedEmployeeId: data.assignedEmployeeId
-                    ? String(data.assignedEmployeeId)
-                    : undefined,
-                  assignedEmployeeName: data.assignedEmployeeName
-                    ? String(data.assignedEmployeeName)
-                    : undefined,
-                  employeeReply: data.employeeReply
-                    ? String(data.employeeReply)
-                    : undefined,
-                  status: data.status,
-                  createdAtIso: parseFirestoreTimestampToIso(data.createdAt),
-                  updatedAtIso: parseFirestoreTimestampToIso(data.updatedAt),
-                };
-              })
-            );
-          },
-          (err) =>
-            handleFirestoreError(err, OperationType.LIST, "support_tickets")
-        )
-      );
+      unsubs.push(subscribeStaffTickets(db, setStaffTickets));
     } else {
       setStaffTickets([]);
     }
 
     if (firebaseAdmin) {
-      unsubs.push(
-        onSnapshot(
-          collection(db, "users"),
-          (snap) => {
-            setAdminUsers(
-              snap.docs.map((d) => {
-                const data = d.data();
-                return {
-                  uid: String(data.uid || d.id),
-                  name: String(data.name || "User"),
-                  email: String(data.email || ""),
-                  role: isValidRole(data.role) ? data.role : "farmer",
-                  phone: String(data.phone || ""),
-                  state: String(data.state || "India"),
-                  district: String(data.district || ""),
-                  landSizeAcres: Number(data.landSizeAcres ?? 0),
-                  primaryCrops: Array.isArray(data.primaryCrops)
-                    ? data.primaryCrops.map(String)
-                    : [],
-                  specialization: data.specialization
-                    ? String(data.specialization)
-                    : undefined,
-                  qualification: data.qualification
-                    ? String(data.qualification)
-                    : undefined,
-                  department: data.department
-                    ? String(data.department)
-                    : undefined,
-                  availableForConsult:
-                    typeof data.availableForConsult === "boolean"
-                      ? data.availableForConsult
-                      : undefined,
-                  notificationsEnabled: data.notificationsEnabled !== false,
-                  mustChangePassword: Boolean(data.mustChangePassword),
-                };
-              })
-            );
-          },
-          (err) => handleFirestoreError(err, OperationType.LIST, "users")
-        )
-      );
-
-      unsubs.push(
-        onSnapshot(
-          collection(db, "support_employees"),
-          (snap) => {
-            setAdminSupportEmployees(
-              snap.docs.map((d) => {
-                const data = d.data();
-                return {
-                  id: d.id,
-                  uid: String(data.uid || d.id),
-                  name: String(data.name || ""),
-                  email: String(data.email || ""),
-                  department: String(
-                    data.department || "Farmer Help & Operations Desk"
-                  ),
-                  status:
-                    data.status === "active"
-                      ? "active"
-                      : "pending_first_login",
-                  mustChangePassword: Boolean(data.mustChangePassword),
-                  emailDeliveryStatus:
-                    data.emailDeliveryStatus === "sent"
-                      ? "sent"
-                      : "outbox_generated",
-                  lastEmailSubject: data.lastEmailSubject
-                    ? String(data.lastEmailSubject)
-                    : undefined,
-                  createdBy: String(data.createdBy || ""),
-                  createdAtLabel: "Provisioned",
-                };
-              })
-            );
-          },
-          (err) =>
-            handleFirestoreError(err, OperationType.LIST, "support_employees")
-        )
-      );
-
-      unsubs.push(
-        onSnapshot(
-          collection(db, "mail_outbox"),
-          (snap) => {
-            setAdminMailOutbox(
-              snap.docs.map((d) => {
-                const data = d.data();
-                return {
-                  id: d.id,
-                  fromAddress: String(
-                    data.fromAddress ||
-                      "BhoomiBandhu Support Access <noreply@bhoomibandhu.in>"
-                  ),
-                  replyTo: String(data.replyTo || "noreply@bhoomibandhu.in"),
-                  toEmail: String(data.toEmail || ""),
-                  employeeName: String(data.employeeName || ""),
-                  subject: String(data.subject || ""),
-                  bodyPreview: String(data.bodyPreview || ""),
-                  deliveryMode:
-                    data.deliveryMode === "smtp" ? "smtp" : "outbox_generated",
-                  sentAtLabel: "Automated Dispatch",
-                };
-              })
-            );
-          },
-          (err) => handleFirestoreError(err, OperationType.LIST, "mail_outbox")
-        )
-      );
-
-      unsubs.push(
-        onSnapshot(
-          collection(db, "bookings"),
-          (snap) => {
-            setAdminBookings(
-              snap.docs.map((d) => {
-                const data = d.data();
-                return {
-                  id: d.id,
-                  farmerId: String(data.farmerId),
-                  farmerName: String(data.farmerName),
-                  warehouseId: String(data.warehouseId),
-                  warehouseOwnerId: String(data.warehouseOwnerId),
-                  warehouseName: String(data.warehouseName),
-                  cropType: String(data.cropType),
-                  quantity: Number(data.quantity),
-                  unit: data.unit,
-                  startDate: String(data.startDate),
-                  durationMonths: Number(data.durationMonths),
-                  estimatedCostInr: Number(data.estimatedCostInr),
-                  notes: data.notes ? String(data.notes) : undefined,
-                  status: data.status,
-                };
-              })
-            );
-          },
-          (err) => handleFirestoreError(err, OperationType.LIST, "bookings")
-        )
-      );
-
-      unsubs.push(
-        onSnapshot(
-          collection(db, "psychiatrist_consultations"),
-          (snap) => {
-            setAdminConsultations(
-              snap.docs.map((d) => {
-                const data = d.data();
-                return {
-                  id: d.id,
-                  farmerId: String(data.farmerId),
-                  farmerName: String(data.farmerName),
-                  farmerState: data.farmerState
-                    ? String(data.farmerState)
-                    : undefined,
-                  psychiatristId: String(data.psychiatristId),
-                  psychiatristName: String(data.psychiatristName),
-                  preferredSlot: String(data.preferredSlot),
-                  language: String(data.language),
-                  concernTopic: String(data.concernTopic),
-                  notes: String(data.notes),
-                  doctorResponse: data.doctorResponse
-                    ? String(data.doctorResponse)
-                    : undefined,
-                  status: data.status,
-                };
-              })
-            );
-          },
-          (err) =>
-            handleFirestoreError(
-              err,
-              OperationType.LIST,
-              "psychiatrist_consultations"
-            )
-        )
-      );
+      unsubs.push(subscribeAllUsers(db, setAdminUsers));
+      unsubs.push(subscribeSupportEmployees(db, setAdminSupportEmployees));
+      unsubs.push(subscribeMailOutbox(db, setAdminMailOutbox));
+      unsubs.push(subscribeAllBookings(db, setAdminBookings));
+      unsubs.push(subscribeAllConsultations(db, setAdminConsultations));
     } else {
       setAdminUsers([]);
       setAdminBookings([]);
@@ -1849,152 +1260,66 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (matchedDemo) {
       setDemoAccount(matchedDemo);
       setAuthReady(true);
-      fetch("/api/auth/login", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: cleanEmail, password }),
-      })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((data) => {
-          if (typeof data?.sessionToken === "string" && data.sessionToken) {
-            serverSessionTokenRef.current = data.sessionToken;
-            if (typeof window !== "undefined") {
-              window.localStorage.setItem(
-                "bhoomi_session_token_v1",
-                data.sessionToken
-              );
-            }
-          }
-        })
-        .catch(() => {});
       return;
     }
 
     const matchedProvisioned = demoProvisionedAccounts.find(
-      (acc) =>
-        acc.email.toLowerCase() === cleanEmail && acc.password === password
+      (a) =>
+        a.email.toLowerCase() === cleanEmail &&
+        a.password === password
     );
     if (matchedProvisioned) {
-      setDemoAccount(toSessionCredential(matchedProvisioned));
+      setDemoAccount(matchedProvisioned);
       setAuthReady(true);
       return;
     }
 
-    // Check server-backed scrypt auth store
+    const localRecords = readLocalAuthRecords();
+    for (const rec of localRecords) {
+      if (rec.credential.email.toLowerCase() === cleanEmail) {
+        const isValid = await verifyLocalAuthRecord(rec, password);
+        if (isValid) {
+          const cred = toSessionCredential(rec.credential);
+          setDemoAccount(cred);
+          setAuthReady(true);
+          return;
+        }
+      }
+    }
+
     try {
-      const loginRes = await fetch("/api/auth/login", {
+      const authRes = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: cleanEmail, password }),
       });
-      if (loginRes.ok) {
-        const data = (await loginRes.json()) as {
-          account?: Omit<DemoAccountCredential, "password"> & {
-            mustChangePassword?: boolean;
-          };
+      if (authRes.ok) {
+        const authData = (await authRes.json()) as {
+          account?: Omit<DemoAccountCredential, "password">;
           sessionToken?: string;
         };
-        if (typeof data.sessionToken === "string" && data.sessionToken) {
-          serverSessionTokenRef.current = data.sessionToken;
+        if (typeof authData.sessionToken === "string" && authData.sessionToken) {
+          serverSessionTokenRef.current = authData.sessionToken;
           if (typeof window !== "undefined") {
-            window.localStorage.setItem("bhoomi_session_token_v1", data.sessionToken);
+            window.localStorage.setItem("bhoomi_session_token_v1", authData.sessionToken);
           }
         }
-        if (data.account) {
-          const sessionCred = toSessionCredential(data.account);
-          persistLocalUserProfile({
-            uid: sessionCred.id,
-            name: sessionCred.name,
-            email: sessionCred.email,
-            role: sessionCred.role,
-            phone: sessionCred.phone,
-            state: sessionCred.state,
-            district: sessionCred.district,
-            landSizeAcres: sessionCred.landSizeAcres,
-            primaryCrops: sessionCred.primaryCrops,
-            specialization: sessionCred.specialization,
-            qualification: sessionCred.qualification,
-            department: sessionCred.department,
-            availableForConsult:
-              sessionCred.role === "psychiatrist" ? true : undefined,
-            notificationsEnabled: true,
-            mustChangePassword: Boolean(data.account.mustChangePassword),
-          });
+        if (authData.account) {
+          const sessionCred = toSessionCredential(authData.account);
           setDemoAccount(sessionCred);
           setAuthReady(true);
           return;
         }
-      } else if (loginRes.status === 401) {
-        const errBody = (await loginRes.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        throw new Error(
-          errBody.error ||
-            "Incorrect email or password. Please check your credentials and try again."
-        );
       }
-    } catch (err) {
-      if (
-        err instanceof Error &&
-        err.message.includes("Incorrect email or password")
-      ) {
-        throw err;
-      }
+    } catch {
+      // Fall through to Firebase auth attempt
     }
 
-    // Check browser-persisted salted hash backup (survives container restarts)
-    const localRecords = readLocalAuthRecords();
-    const localRec = localRecords.find(
-      (r) => r.credential.email.toLowerCase() === cleanEmail
-    );
-    if (localRec) {
-      const valid = await verifyLocalAuthRecord(localRec, password);
-      if (!valid) {
-        throw new Error(
-          "Incorrect email or password. Please check your credentials and try again."
-        );
-      }
-      const sessionCred = toSessionCredential(localRec.credential);
-      persistLocalUserProfile({
-        uid: sessionCred.id,
-        name: sessionCred.name,
-        email: sessionCred.email,
-        role: sessionCred.role,
-        phone: sessionCred.phone,
-        state: sessionCred.state,
-        district: sessionCred.district,
-        landSizeAcres: sessionCred.landSizeAcres,
-        primaryCrops: sessionCred.primaryCrops,
-        specialization: sessionCred.specialization,
-        qualification: sessionCred.qualification,
-        department: sessionCred.department,
-        availableForConsult:
-          sessionCred.role === "psychiatrist" ? true : undefined,
-        notificationsEnabled: true,
-        mustChangePassword: Boolean(localRec.mustChangePassword),
-      });
-      setDemoAccount(sessionCred);
-      setAuthReady(true);
-      return;
-    }
-
-    if (cleanEmail === ADMIN_BOOTSTRAP_EMAIL) {
-      throw new Error(
-        "Live Administrator access uses Google Sign-In. Click 'Continue with Google' below with pranav25dhiman1107@gmail.com, or test using 'Admin Sandbox Preview' on the right."
-      );
-    }
-
-    // Optional Firebase Email/Password fallback (only if user enabled it manually in Firebase Console)
     try {
+      const { signInWithEmailAndPassword } = await import("firebase/auth");
       await signInWithEmailAndPassword(auth, cleanEmail, password);
-      setDemoAccount(null);
-    } catch (err) {
-      if (isOperationNotAllowed(err)) {
-        throw new Error(
-          "Incorrect email or password, or no account exists with this email yet. Please check your details or click Sign Up."
-        );
-      }
-      throw err;
+    } catch {
+      throw new Error("Invalid email or password. Please verify your credentials.");
     }
   };
 
@@ -2074,35 +1399,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    const path = `users/${user.uid}`;
-    try {
-      await updateDoc(doc(db, "users", user.uid), {
-        name: sanitizeStr(updates.name ?? effectiveProfile.name, 100),
-        phone: sanitizeStr(updates.phone ?? effectiveProfile.phone, 24),
-        state: sanitizeStr(updates.state ?? effectiveProfile.state, 80),
-        district: sanitizeStr(updates.district ?? effectiveProfile.district, 80),
-        landSizeAcres: Number(
-          updates.landSizeAcres ?? effectiveProfile.landSizeAcres
-        ),
-        primaryCrops: (updates.primaryCrops ?? effectiveProfile.primaryCrops)
-          .slice(0, 10)
-          .map((c) => sanitizeStr(c, 40)),
-        ...(updates.specialization !== undefined
-          ? { specialization: sanitizeStr(updates.specialization, 100) }
-          : {}),
-        ...(updates.qualification !== undefined
-          ? { qualification: sanitizeStr(updates.qualification, 100) }
-          : {}),
-        ...(updates.department !== undefined
-          ? { department: sanitizeStr(updates.department, 80) }
-          : {}),
-        notificationsEnabled:
-          updates.notificationsEnabled ?? effectiveProfile.notificationsEnabled,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, path);
-    }
+    await updateUserProfileFirestore(db, user.uid, updates);
   };
 
   const isSchemeSaved = (schemeId: string) =>
@@ -2143,37 +1440,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
 
     if (existing) {
-      try {
-        await deleteDoc(doc(db, "saved_schemes", existing.id));
-        return false;
-      } catch (err) {
-        handleFirestoreError(
-          err,
-          OperationType.DELETE,
-          `saved_schemes/${existing.id}`
-        );
-      }
+      await deleteSavedSchemeFirestore(db, existing.id);
+      return false;
     } else {
-      try {
-        await addDoc(collection(db, "saved_schemes"), {
-          userId: user.uid,
-          schemeId: sanitizeStr(scheme.id, 80),
-          schemeName: sanitizeStr(scheme.name, 140),
-          category: sanitizeStr(scheme.category, 60),
-          savedAt: serverTimestamp(),
-        });
-        await addDoc(collection(db, "notifications"), {
-          userId: user.uid,
-          category: "scheme",
-          title: `Saved: ${sanitizeStr(scheme.shortName, 80)}`,
-          description: "Added to your saved schemes list for easy reference.",
-          read: false,
-          createdAt: serverTimestamp(),
-        });
-        return true;
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, "saved_schemes");
-      }
+      await saveSchemeFirestore(db, user.uid, scheme);
+      return true;
     }
   };
 
@@ -2214,40 +1485,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      try {
-        await addDoc(collection(db, "bookings"), {
-          farmerId: user.uid,
-          farmerName: sanitizeStr(
-            profile?.name || user.displayName || "Farmer",
-            100
-          ),
-          warehouseId: sanitizeStr(payload.warehouse.id, 128),
-          warehouseOwnerId: sanitizeStr(payload.warehouse.ownerId, 128),
-          warehouseName: sanitizeStr(payload.warehouse.name, 120),
-          cropType: sanitizeStr(payload.cropType, 60),
-          quantity: Number(payload.quantity),
-          unit: payload.unit,
-          startDate: sanitizeStr(payload.startDate, 20),
-          durationMonths: Math.trunc(payload.durationMonths),
-          estimatedCostInr: Number(payload.estimatedCostInr),
-          ...(payload.notes.trim()
-            ? { notes: sanitizeStr(payload.notes, 400) }
-            : {}),
-          status: "pending",
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-        await addDoc(collection(db, "notifications"), {
-          userId: user.uid,
-          category: "warehouse",
-          title: `Storage request sent: ${sanitizeStr(payload.warehouse.name, 80)}`,
-          description: `${payload.quantity} ${payload.unit} of ${payload.cropType} for ${payload.durationMonths} month(s).`,
-          read: false,
-          createdAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, "bookings");
-      }
+      await createWarehouseBookingFirestore(
+        db,
+        user.uid,
+        profile?.name || user.displayName || "Farmer",
+        payload
+      );
     };
 
   const updateBookingStatus: AuthContextValue["updateBookingStatus"] = async (
@@ -2261,18 +1504,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
       return;
     }
-    try {
-      await updateDoc(doc(db, "bookings", bookingId), {
-        status,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(
-        err,
-        OperationType.UPDATE,
-        `bookings/${bookingId}`
-      );
-    }
+    await updateBookingStatusFirestore(db, bookingId, status);
   };
 
   const createWarehouseListing: AuthContextValue["createWarehouseListing"] =
@@ -2305,26 +1537,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         });
         return;
       }
-      try {
-        await addDoc(collection(db, "warehouses"), {
-          ownerId: user.uid,
-          name: sanitizeStr(payload.name, 120),
-          cityState: sanitizeStr(payload.cityState, 120),
-          distanceKm: 4.5,
-          totalCapacityMt: Number(payload.totalCapacityMt),
-          availableCapacityMt: Number(payload.availableCapacityMt),
-          pricePerQuintalMonth: Number(payload.pricePerQuintalMonth),
-          facilities: payload.facilities
-            .slice(0, 8)
-            .map((f) => sanitizeStr(f, 40)),
-          description: sanitizeStr(payload.description, 600),
-          status: "active",
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(err, OperationType.CREATE, "warehouses");
-      }
+      await createWarehouseListingFirestore(db, user.uid, payload);
     };
 
   const updateWarehouseListing: AuthContextValue["updateWarehouseListing"] =
@@ -2364,20 +1577,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      try {
-        await updateDoc(doc(db, "warehouses", warehouseId), {
-          availableCapacityMt: Number(availableCapacityMt),
-          pricePerQuintalMonth: Number(pricePerQuintalMonth),
-          status,
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(
-          err,
-          OperationType.UPDATE,
-          `warehouses/${warehouseId}`
-        );
-      }
+      await updateWarehouseListingFirestore(db, warehouseId, {
+        availableCapacityMt,
+        pricePerQuintalMonth,
+        status,
+      });
     };
 
   const submitSupportTicket: AuthContextValue["submitSupportTicket"] = async (
@@ -2406,20 +1610,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       ]);
       return;
     }
-    try {
-      await addDoc(collection(db, "support_tickets"), {
-        userId: user.uid,
-        category: payload.category,
-        subject: sanitizeStr(payload.subject, 120),
-        message: sanitizeStr(payload.message, 1000),
-        priority,
-        status: "open",
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, "support_tickets");
-    }
+    await submitSupportTicketFirestore(db, user.uid, payload);
   };
 
   const updateSupportTicket: AuthContextValue["updateSupportTicket"] = async ({
@@ -2459,27 +1650,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    const payload: Record<string, unknown> = {
+    await updateSupportTicketFirestore(db, user.uid, staffName, {
+      ticketId,
       status,
-      updatedAt: serverTimestamp(),
-    };
-    if (priority) payload.priority = priority;
-    if (employeeReply !== undefined && employeeReply.trim()) {
-      payload.employeeReply = sanitizeStr(employeeReply, 1000);
-    }
-    if (claimTicket) {
-      payload.assignedEmployeeId = user.uid;
-      payload.assignedEmployeeName = staffName;
-    }
-    try {
-      await updateDoc(doc(db, "support_tickets", ticketId), payload);
-    } catch (err) {
-      handleFirestoreError(
-        err,
-        OperationType.UPDATE,
-        `support_tickets/${ticketId}`
-      );
-    }
+      employeeReply,
+      priority,
+      claimTicket,
+    });
   };
 
   const bookPsychiatristSession: AuthContextValue["bookPsychiatristSession"] =
@@ -2510,28 +1687,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      try {
-        await addDoc(collection(db, "psychiatrist_consultations"), {
-          farmerId: user.uid,
-          farmerName,
-          farmerState,
-          psychiatristId: sanitizeStr(payload.psychiatrist.userId, 128),
-          psychiatristName: sanitizeStr(payload.psychiatrist.name, 100),
-          preferredSlot: sanitizeStr(payload.preferredSlot, 60),
-          language: sanitizeStr(payload.language, 40),
-          concernTopic: sanitizeStr(payload.concernTopic, 120),
-          notes: sanitizeStr(payload.notes, 1000),
-          status: "requested",
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-      } catch (err) {
-        handleFirestoreError(
-          err,
-          OperationType.CREATE,
-          "psychiatrist_consultations"
-        );
-      }
+      await bookPsychiatristSessionFirestore(
+        db,
+        user.uid,
+        farmerName,
+        farmerState,
+        payload
+      );
     };
 
   const updateConsultationStatus: AuthContextValue["updateConsultationStatus"] =
@@ -2554,25 +1716,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         return;
       }
 
-      const payload: Record<string, unknown> = {
+      await updateConsultationStatusFirestore(
+        db,
+        consultationId,
         status,
-        updatedAt: serverTimestamp(),
-      };
-      if (doctorResponse !== undefined && doctorResponse.trim()) {
-        payload.doctorResponse = sanitizeStr(doctorResponse, 1000);
-      }
-      try {
-        await updateDoc(
-          doc(db, "psychiatrist_consultations", consultationId),
-          payload
-        );
-      } catch (err) {
-        handleFirestoreError(
-          err,
-          OperationType.UPDATE,
-          `psychiatrist_consultations/${consultationId}`
-        );
-      }
+        doctorResponse
+      );
     };
 
   const togglePsychiatristAvailability = async (available: boolean) => {
@@ -2719,33 +1868,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             : {}),
           updatedAt: serverTimestamp(),
         });
-        await setDoc(
-          doc(db, "psychiatrists", user.uid),
-          {
-            userId: user.uid,
-            name: sanitizeStr(effectiveProfile.name, 100),
-            qualification: sanitizeStr(
-              clean.qualification ||
-                effectiveProfile.qualification ||
-                "MD Psychiatry",
-              100
-            ),
-            specialization: sanitizeStr(
-              clean.specialization ||
-                effectiveProfile.specialization ||
-                "Rural Stress & Farmer Well-Being",
-              120
-            ),
-            languages: clean.languages,
-            experienceYears: clean.experienceYears,
-            state: sanitizeStr(effectiveProfile.state || "India", 80),
-            bio: clean.bio || "Confidential consultation specialist on BhoomiBandhu.",
-            availableForConsult: clean.availableForConsult,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          },
-          { merge: true }
-        );
+        await savePsychiatristProfileFirestore(db, user.uid, {
+          name: effectiveProfile.name,
+          qualification: clean.qualification || effectiveProfile.qualification,
+          specialization: clean.specialization || effectiveProfile.specialization,
+          languages: clean.languages,
+          experienceYears: clean.experienceYears,
+          state: effectiveProfile.state || "India",
+          bio: clean.bio,
+          availableForConsult: clean.availableForConsult,
+        });
       } catch (err) {
         handleFirestoreError(
           err,
@@ -2786,23 +1918,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return;
     }
 
-    try {
-      await addDoc(collection(db, "partner_companies"), {
-        name: sanitizeStr(payload.name, 120),
-        category: payload.category,
-        interestOrPremium: sanitizeStr(payload.interestOrPremium, 100),
-        coverageOrLimit: sanitizeStr(payload.coverageOrLimit, 120),
-        eligibilitySummary: sanitizeStr(payload.eligibilitySummary, 300),
-        contactHelpline: sanitizeStr(payload.contactHelpline, 60),
-        ...(safeWebsite ? { websiteUrl: sanitizeStr(safeWebsite, 200) } : {}),
-        status: "active",
-        createdBy: user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.CREATE, "partner_companies");
-    }
+    await addPartnerCompanyFirestore(db, user.uid, payload);
   };
 
   const togglePartnerCompanyStatus = async (
@@ -2816,18 +1932,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
       return;
     }
-    try {
-      await updateDoc(doc(db, "partner_companies", companyId), {
-        status: nextStatus,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(
-        err,
-        OperationType.UPDATE,
-        `partner_companies/${companyId}`
-      );
-    }
+    await togglePartnerCompanyStatusFirestore(db, companyId, nextStatus);
   };
 
   const deletePartnerCompany = async (companyId: string) => {
@@ -2836,15 +1941,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setDemoCompanies((prev) => prev.filter((c) => c.id !== companyId));
       return;
     }
-    try {
-      await deleteDoc(doc(db, "partner_companies", companyId));
-    } catch (err) {
-      handleFirestoreError(
-        err,
-        OperationType.DELETE,
-        `partner_companies/${companyId}`
-      );
-    }
+    await deletePartnerCompanyFirestore(db, companyId);
   };
 
   const adminUpdateUserRole = async (uid: string, nextRole: UserRole) => {
@@ -2855,14 +1952,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
       return;
     }
-    try {
-      await updateDoc(doc(db, "users", uid), {
-        role: nextRole,
-        updatedAt: serverTimestamp(),
-      });
-    } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${uid}`);
-    }
+    await adminUpdateUserRoleFirestore(db, uid, nextRole);
   };
 
   const markNotificationRead = async (notifId: string) => {
@@ -2873,17 +1963,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       );
       return;
     }
-    try {
-      await updateDoc(doc(db, "notifications", notifId), {
-        read: true,
-      });
-    } catch (err) {
-      handleFirestoreError(
-        err,
-        OperationType.UPDATE,
-        `notifications/${notifId}`
-      );
-    }
+    await markNotificationReadFirestore(db, notifId);
   };
 
   const provisionSupportEmployee: AuthContextValue["provisionSupportEmployee"] =
@@ -3131,53 +2211,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
 
       try {
-        await setDoc(doc(db, "users", newUid), {
-          uid: newUid,
-          name: cleanName,
-          email: cleanEmail,
-          role: "support_staff",
-          phone: "",
-          state: "India",
-          district: "",
-          landSizeAcres: 0,
-          primaryCrops: [],
-          department: cleanDept,
-          notificationsEnabled: true,
-          mustChangePassword: true,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-
-        await setDoc(doc(db, "support_employees", newUid), {
-          uid: newUid,
-          name: cleanName,
-          email: cleanEmail,
-          department: cleanDept,
-          status: "pending_first_login",
-          mustChangePassword: true,
-          emailDeliveryStatus:
-            deliveryMode === "smtp" ? "sent" : "outbox_generated",
-          lastEmailSubject: sanitizeStr(generatedMail.subject, 160),
-          createdBy: user.uid,
-          createdAt: serverTimestamp(),
-          updatedAt: serverTimestamp(),
-        });
-
-        const mailDocRef = await addDoc(collection(db, "mail_outbox"), {
-          fromAddress: sanitizeStr(generatedMail.fromAddress, 160),
-          replyTo: sanitizeStr(generatedMail.replyTo, 160),
-          toEmail: cleanEmail,
-          employeeName: cleanName,
-          subject: sanitizeStr(generatedMail.subject, 160),
-          bodyPreview: sanitizeStr(generatedMail.bodyText, 1200),
-          deliveryMode,
-          createdBy: user.uid,
-          createdAt: serverTimestamp(),
-        });
+        const { employeeDocId, mailDocId } =
+          await createSupportEmployeeFirestore(db, user.uid, newUid, {
+            cleanName,
+            cleanEmail,
+            cleanDept,
+            deliveryMode,
+            generatedMail,
+          });
 
         return {
           employee: {
-            id: newUid,
+            id: employeeDocId,
             uid: newUid,
             name: cleanName,
             email: cleanEmail,
@@ -3191,7 +2236,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             createdAtLabel: `Added ${nowLabel}`,
           },
           emailRecord: {
-            id: mailDocRef.id,
+            id: mailDocId,
             fromAddress: generatedMail.fromAddress,
             replyTo: generatedMail.replyTo,
             toEmail: generatedMail.toEmail,
@@ -3204,6 +2249,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         };
       } catch (err) {
         handleFirestoreError(err, OperationType.WRITE, `support_employees/${newUid}`);
+        throw err;
       }
     };
 
