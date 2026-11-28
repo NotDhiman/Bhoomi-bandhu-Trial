@@ -2,11 +2,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {
   canAccessRoute,
-  DEMO_ACCOUNTS,
   getDefaultRouteForRole,
   getRoleDisplayLabel,
   isValidRole,
-  matchDemoCredential,
 } from "./roles";
 
 test("isValidRole recognizes the 4 standard non-admin roles and rejects invalid ones", () => {
@@ -55,14 +53,4 @@ test("getRoleDisplayLabel formats readable role names", () => {
   assert.equal(getRoleDisplayLabel("support_staff", false), "Support Employee");
   assert.equal(getRoleDisplayLabel("warehouse_owner", false), "Warehouse Owner");
   assert.equal(getRoleDisplayLabel("farmer", false), "Farmer");
-});
-
-test("matchDemoCredential requires exact email and password without fallback", () => {
-  assert.equal(DEMO_ACCOUNTS.length >= 5, true);
-  const docMatch = matchDemoCredential("DOCTOR.test@bhoomibandhu.in ", "Doctor@123");
-  assert.equal(docMatch?.role, "psychiatrist");
-  assert.equal(matchDemoCredential("doctor.test@bhoomibandhu.in", "wrongpass"), null);
-  assert.equal(matchDemoCredential("", "Doctor@123"), null);
-  assert.equal(matchDemoCredential("support.test@bhoomibandhu.in", "Support@123")?.role, "support_staff");
-  assert.equal(matchDemoCredential("admin.demo@bhoomibandhu.in", "Admin@123")?.isAdminDemo, true);
 });

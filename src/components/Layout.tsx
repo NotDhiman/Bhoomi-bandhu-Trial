@@ -227,7 +227,6 @@ export function Layout({ children }: { children: ReactNode }) {
                   </p>
                   <p className="text-xs text-[#4A5A4F] truncate">
                     {roleDisplayLabel}
-                    {isDemoMode ? " · Test Profile" : ""}
                   </p>
                 </div>
               </Link>

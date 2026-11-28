@@ -85,9 +85,7 @@ export function AdminPage() {
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
           <p className="text-xs font-semibold text-[#2D6A4F]">
-            {isDemoMode
-              ? "Admin Sandbox Preview"
-              : "Live Verified Administrator Console"}
+            Live Verified Administrator Console
           </p>
           <h1 className="text-2xl md:text-3xl font-display font-bold text-[#1B2A20]">
             Admin Portal Dashboard

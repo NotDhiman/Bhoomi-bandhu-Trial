@@ -33,7 +33,6 @@ import {
   verifyServerSessionToken,
   type ServerAuthUser,
 } from "./src/utils/serverSecurity.ts";
-import { DEMO_ACCOUNTS } from "./src/utils/roles.ts";
 import {
   filterGovWarehouseRecords,
   normalizeOgdWarehouseRecords,
@@ -352,31 +351,6 @@ async function startServer() {
     const b = Buffer.from(expectedHex, "hex");
     if (a.length !== b.length) return false;
     return crypto.timingSafeEqual(a, b);
-  }
-
-  for (const demo of DEMO_ACCOUNTS) {
-    if (!serverAccountsCache.some((a) => a.email.toLowerCase() === demo.email.toLowerCase())) {
-      const salt = crypto.randomBytes(16).toString("hex");
-      const passwordHash = hashServerPassword(demo.password, salt);
-      serverAccountsCache.push({
-        id: demo.id,
-        role: demo.role,
-        name: demo.name,
-        email: demo.email.toLowerCase(),
-        state: demo.state,
-        district: demo.district,
-        phone: demo.phone,
-        landSizeAcres: demo.landSizeAcres,
-        primaryCrops: demo.primaryCrops,
-        specialization: demo.role === "psychiatrist" ? "Rural Stress & Farmer Well-Being" : undefined,
-        qualification: demo.role === "psychiatrist" ? "MD Psychiatry" : undefined,
-        department: demo.role === "support_staff" ? "Farmer Redressal Helpdesk" : undefined,
-        mustChangePassword: false,
-        salt,
-        passwordHash,
-        createdAtIso: new Date().toISOString(),
-      });
-    }
   }
 
   function toPublicServerAccount(acc: ServerAccountRecord) {

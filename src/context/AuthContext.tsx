@@ -52,9 +52,7 @@ import {
 } from "../data/bhoomiData";
 import {
   ADMIN_BOOTSTRAP_EMAIL,
-  DEMO_ACCOUNTS,
   isValidRole,
-  matchDemoCredential,
   type DemoAccountCredential,
   type UserRole,
 } from "../utils/roles";
@@ -299,27 +297,7 @@ function sanitizeStr(val: string, maxLen: number): string {
 }
 
 function buildInitialDemoUsers(): UserProfileData[] {
-  const fromAccounts: UserProfileData[] = DEMO_ACCOUNTS.filter(
-    (acc) => !acc.isAdminDemo
-  ).map((acc) => ({
-    uid: acc.id,
-    name: acc.name,
-    email: acc.email,
-    role: acc.role,
-    phone: acc.phone,
-    state: acc.state,
-    district: acc.district,
-    landSizeAcres: acc.landSizeAcres,
-    primaryCrops: acc.primaryCrops,
-    specialization: acc.specialization,
-    qualification: acc.qualification,
-    department: acc.department,
-    availableForConsult: acc.role === "psychiatrist" ? true : undefined,
-    notificationsEnabled: true,
-  }));
-
   return [
-    ...fromAccounts,
     {
       uid: "farmer-ramesh-mp",
       name: "Rameshwar Patidar",
@@ -516,27 +494,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   >([]);
   const [demoSupportEmployees, setDemoSupportEmployees] = useState<
     SupportEmployeeRecord[]
-  >(() => {
-    const vikram = DEMO_ACCOUNTS.find((a) => a.id === "demo-support-1");
-    return vikram
-      ? [
-          {
-            id: vikram.id,
-            uid: vikram.id,
-            name: vikram.name,
-            email: vikram.email,
-            department: vikram.department || "Farmer Help & Operations Desk",
-            status: "active",
-            mustChangePassword: false,
-            emailDeliveryStatus: "sent",
-            lastEmailSubject:
-              "Access Granted — BhoomiBandhu Support Desk (Active)",
-            createdBy: "admin-bootstrap",
-            createdAtLabel: "Active Employee",
-          },
-        ]
-      : [];
-  });
+  >([]);
   const [demoMailOutbox, setDemoMailOutbox] = useState<AutomatedMailRecord[]>(
     []
   );
@@ -584,7 +542,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   ]);
 
   const isDemoMode = demoAccount !== null && !firebaseUser;
-  const isAdmin = isDemoMode ? Boolean(demoAccount?.isAdminDemo) : firebaseAdmin;
+  const isAdmin = firebaseAdmin;
 
   const user: AuthUserSummary | null = useMemo(() => {
     if (firebaseUser) {
@@ -1077,9 +1035,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const existingLocal = readLocalAuthRecords();
     const duplicateInApp =
-      DEMO_ACCOUNTS.some(
-        (acc) => acc.email.toLowerCase() === cleanEmail
-      ) ||
       demoProvisionedAccounts.some(
         (acc) => acc.email.toLowerCase() === cleanEmail
       ) ||
@@ -1256,12 +1211,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const logInWithEmail = async (email: string, password: string) => {
     const cleanEmail = normalizeAuthEmail(email);
-    const matchedDemo = matchDemoCredential(cleanEmail, password);
-    if (matchedDemo) {
-      setDemoAccount(matchedDemo);
-      setAuthReady(true);
-      return;
-    }
 
     const matchedProvisioned = demoProvisionedAccounts.find(
       (a) =>

@@ -5,9 +5,7 @@ import {
   CheckCircle2,
   Eye,
   EyeOff,
-  KeyRound,
   LogIn,
-  ShieldCheck,
   Sprout,
   Stethoscope,
   UserPlus,
@@ -17,10 +15,7 @@ import { useAuth } from "../context/AuthContext";
 import { LanguageSelector } from "../components/LanguageSelector";
 import { INDIAN_STATES } from "../data/bhoomiData";
 import {
-  ADMIN_BOOTSTRAP_EMAIL,
-  DEMO_ACCOUNTS,
   getDefaultRouteForRole,
-  type DemoAccountCredential,
   type UserRole,
 } from "../utils/roles";
 
@@ -194,22 +189,6 @@ export function AuthPage() {
     }
   };
 
-  const handleDemoLogin = async (acc: DemoAccountCredential) => {
-    setMode("login");
-    setEmail(acc.email);
-    setPassword(acc.password);
-    setError("");
-    setInfoMessage("");
-    setLoading(true);
-    try {
-      await logInWithEmail(acc.email, acc.password);
-    } catch (err) {
-      setError(formatAuthError(err));
-    } finally {
-      setLoading(false);
-    }
-  };
-
   return (
     <div className="min-h-screen bg-[#FAF8F3] text-[#1B2A20] flex flex-col">
       {/* Clean Auth Top Bar */}
@@ -232,9 +211,9 @@ export function AuthPage() {
         </div>
       </header>
 
-      <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-8 py-6 md:py-10 grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left: Login / Sign Up Card */}
-        <section className="lg:col-span-7 bg-white rounded-2xl border border-[#2D6A4F]/15 p-6 md:p-8 shadow-sm">
+      <main className="flex-1 w-full max-w-xl mx-auto px-4 md:px-8 py-6 md:py-10">
+        {/* Login / Sign Up Card */}
+        <section className="bg-white rounded-2xl border border-[#2D6A4F]/15 p-6 md:p-8 shadow-sm">
           {/* Login / Sign Up Tabs */}
           {mode !== "forgot" && (
             <div
@@ -589,73 +568,6 @@ export function AuthPage() {
             <span>Continue with Google</span>
           </button>
         </section>
-
-        {/* Right: Admin Credentials Notice & Test Role Credentials */}
-        <aside className="lg:col-span-5 space-y-5">
-          <div className="bg-[#EAF4EE] rounded-2xl border border-[#2D6A4F]/15 p-5 space-y-2.5">
-            <div className="flex items-center gap-2 text-[#2D6A4F]">
-              <ShieldCheck className="w-5 h-5 shrink-0" />
-              <h2 className="font-display font-semibold text-base text-[#1B2A20]">
-                Live Admin Account
-              </h2>
-            </div>
-            <p className="text-xs text-[#4A5A4F] leading-relaxed">
-              Verified administrator privileges are bound to{" "}
-              <strong className="text-[#1B2A20] break-all">
-                {ADMIN_BOOTSTRAP_EMAIL}
-              </strong>{" "}
-              via Google Sign-In or Firebase Email Auth for full live database
-              management.
-            </p>
-          </div>
-
-          <div className="bg-white rounded-2xl border border-[#2D6A4F]/15 p-5 space-y-4">
-            <div className="flex items-center gap-2 text-[#2D6A4F]">
-              <KeyRound className="w-5 h-5 shrink-0" />
-              <div>
-                <h2 className="font-display font-semibold text-base text-[#1B2A20]">
-                  Test Profiles & Dummy Credentials
-                </h2>
-                <p className="text-xs text-[#4A5A4F]">
-                  Inspect how each role dashboard looks using these credentials.
-                </p>
-              </div>
-            </div>
-
-            <div className="space-y-3">
-              {DEMO_ACCOUNTS.map((acc) => (
-                <div
-                  key={acc.id}
-                  className="p-3.5 rounded-xl bg-[#FAF8F3] border border-[#2D6A4F]/15 space-y-2"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <p className="font-semibold text-sm text-[#1B2A20]">
-                      {acc.label}
-                    </p>
-                    <span className="text-[11px] font-semibold text-[#2D6A4F] uppercase">
-                      {acc.badge}
-                    </span>
-                  </div>
-                  <p className="text-xs text-[#4A5A4F] leading-snug">
-                    {acc.summary}
-                  </p>
-                  <div className="text-xs font-mono text-[#1B2A20] bg-white rounded-lg px-2.5 py-2 border border-[#2D6A4F]/10 space-y-0.5">
-                    <p className="truncate">Email: {acc.email}</p>
-                    <p>Pass: {acc.password}</p>
-                  </div>
-                  <button
-                    type="button"
-                    disabled={loading}
-                    onClick={() => handleDemoLogin(acc)}
-                    className="w-full min-h-[38px] rounded-xl bg-white border border-[#2D6A4F]/30 text-[#2D6A4F] hover:bg-[#EAF4EE] font-semibold text-xs transition-colors"
-                  >
-                    Test {acc.badge} Profile
-                  </button>
-                </div>
-              ))}
-            </div>
-          </div>
-        </aside>
       </main>
     </div>
   );
