@@ -1,5 +1,5 @@
 import React, { Component, type ErrorInfo, type ReactNode } from "react";
-import { AlertTriangle, RotateCcw } from "lucide-react";
+import { AlertTriangle, Home, RotateCcw } from "lucide-react";
 
 interface Props {
   children: ReactNode;
@@ -19,7 +19,10 @@ export class ErrorBoundary extends Component<Props, State> {
   public static getDerivedStateFromError(error: Error): State {
     let readable = error.message || "An unexpected error occurred.";
     try {
-      const parsed = JSON.parse(error.message) as { error?: string; path?: string };
+      const parsed = JSON.parse(error.message) as {
+        error?: string;
+        path?: string;
+      };
       if (parsed?.error) {
         readable = `Data access notice${parsed.path ? ` (${parsed.path})` : ""}: ${parsed.error}`;
       }
@@ -33,7 +36,11 @@ export class ErrorBoundary extends Component<Props, State> {
     console.error("Application ErrorBoundary caught:", error, errorInfo);
   }
 
-  private handleReload = () => {
+  private handleRetry = () => {
+    this.setState({ hasError: false, errorMessage: "" });
+  };
+
+  private handleGoHome = () => {
     this.setState({ hasError: false, errorMessage: "" });
     window.location.href = "/";
   };
@@ -50,14 +57,24 @@ export class ErrorBoundary extends Component<Props, State> {
             <p className="text-sm text-[#4A5A4F] leading-relaxed mb-5">
               {this.state.errorMessage}
             </p>
-            <button
-              type="button"
-              onClick={this.handleReload}
-              className="w-full min-h-[44px] rounded-xl bg-[#E9A23B] hover:bg-[#DC9428] text-[#1B2A20] font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
-            >
-              <RotateCcw className="w-4 h-4" />
-              <span>Return to Home</span>
-            </button>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <button
+                type="button"
+                onClick={this.handleRetry}
+                className="flex-1 min-h-[44px] rounded-xl bg-[#E9A23B] hover:bg-[#DC9428] text-[#1B2A20] font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+              >
+                <RotateCcw className="w-4 h-4 shrink-0" />
+                <span>Try Again</span>
+              </button>
+              <button
+                type="button"
+                onClick={this.handleGoHome}
+                className="flex-1 min-h-[44px] rounded-xl border border-[#2D6A4F]/25 text-[#2D6A4F] hover:bg-[#EAF4EE] font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+              >
+                <Home className="w-4 h-4 shrink-0" />
+                <span>Return to Home</span>
+              </button>
+            </div>
           </div>
         </div>
       );

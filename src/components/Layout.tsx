@@ -1,4 +1,4 @@
-import React, { useState, type ReactNode } from "react";
+import React, { useEffect, useState, type ReactNode } from "react";
 import { Link, NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   Bell,
@@ -21,6 +21,7 @@ import {
   Stethoscope,
   User,
   Warehouse,
+  WifiOff,
   X,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
@@ -80,6 +81,20 @@ export function Layout({ children }: { children: ReactNode }) {
     useAuth();
   const { t } = useLanguage();
   const [drawerOpen, setDrawerOpen] = useState(false);
+  const [isOnline, setIsOnline] = useState<boolean>(() =>
+    typeof navigator !== "undefined" ? navigator.onLine : true
+  );
+
+  useEffect(() => {
+    const handleOnline = () => setIsOnline(true);
+    const handleOffline = () => setIsOnline(false);
+    window.addEventListener("online", handleOnline);
+    window.addEventListener("offline", handleOffline);
+    return () => {
+      window.removeEventListener("online", handleOnline);
+      window.removeEventListener("offline", handleOffline);
+    };
+  }, []);
   const [searchInput, setSearchInput] = useState("");
   const navigate = useNavigate();
   const location = useLocation();
@@ -341,6 +356,17 @@ export function Layout({ children }: { children: ReactNode }) {
             )}
           </div>
         </header>
+
+        {!isOnline && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="bg-amber-50 border-b border-amber-200 text-amber-950 px-4 md:px-8 py-2 text-xs sm:text-sm font-medium flex items-center gap-2"
+          >
+            <WifiOff className="w-4 h-4 text-amber-700 shrink-0" />
+            <span>You are offline — showing cached data</span>
+          </div>
+        )}
 
         <main className="flex-1 w-full max-w-6xl mx-auto px-4 md:px-8 py-6 pb-24 md:pb-10">
           {children}
