@@ -73,6 +73,14 @@ function PageLoader() {
   );
 }
 
+function ProtectedRoute({ children }: { children: React.ReactNode }) {
+  const { user } = useAuth();
+  if (!user) {
+    return <Navigate to="/auth?mode=login&redirect=1" replace />;
+  }
+  return <>{children}</>;
+}
+
 function AppRoutes() {
   const { user, profile, authReady, isAdmin } = useAuth();
 
@@ -87,14 +95,117 @@ function AppRoutes() {
     );
   }
 
-  // Unauthenticated visitors see the public landing page at /, auth at /auth
+  // Public browsing for /, /schemes, /loans, /insurance, /wellbeing, /help;
+  // protected features redirect to /auth?mode=login
   if (!user) {
     return (
       <Routes>
         <Route path="/" element={<LandingPage />} />
         <Route path="/onboarding" element={<SplashOnboardingPage />} />
         <Route path="/auth" element={<AuthPage />} />
-        <Route path="*" element={<Navigate to="/" replace />} />
+        <Route
+          path="/schemes"
+          element={
+            <Layout>
+              <SchemesPage />
+            </Layout>
+          }
+        />
+        <Route
+          path="/schemes/:id"
+          element={
+            <Layout>
+              <SchemeDetailPage />
+            </Layout>
+          }
+        />
+        <Route
+          path="/loans"
+          element={
+            <Layout>
+              <LoansPage />
+            </Layout>
+          }
+        />
+        <Route
+          path="/insurance"
+          element={
+            <Layout>
+              <InsurancePage />
+            </Layout>
+          }
+        />
+        <Route
+          path="/wellbeing"
+          element={
+            <Layout>
+              <Suspense fallback={<PageLoader />}>
+                <WellBeingPage />
+              </Suspense>
+            </Layout>
+          }
+        />
+        <Route
+          path="/help"
+          element={
+            <Layout>
+              <HelpPage />
+            </Layout>
+          }
+        />
+        {/* Protected features redirect to /auth?mode=login&redirect=1 */}
+        <Route
+          path="/warehouses/*"
+          element={<ProtectedRoute><WarehousesPage /></ProtectedRoute>}
+        />
+        <Route
+          path="/warehouses"
+          element={<ProtectedRoute><WarehousesPage /></ProtectedRoute>}
+        />
+        <Route
+          path="/eligibility"
+          element={<ProtectedRoute><EligibilityCheckerPage /></ProtectedRoute>}
+        />
+        <Route
+          path="/crop-advisor"
+          element={<ProtectedRoute><CropAdvisorPage /></ProtectedRoute>}
+        />
+        <Route
+          path="/chat"
+          element={<ProtectedRoute><AiChatPage /></ProtectedRoute>}
+        />
+        <Route
+          path="/dashboard"
+          element={<ProtectedRoute><DashboardPage /></ProtectedRoute>}
+        />
+        <Route
+          path="/services"
+          element={<ProtectedRoute><ServicesHubPage /></ProtectedRoute>}
+        />
+        <Route
+          path="/admin"
+          element={<ProtectedRoute><AdminPage /></ProtectedRoute>}
+        />
+        <Route
+          path="/support-desk"
+          element={<ProtectedRoute><SupportEmployeePage /></ProtectedRoute>}
+        />
+        <Route
+          path="/psychiatrist"
+          element={<ProtectedRoute><PsychiatristPortalPage /></ProtectedRoute>}
+        />
+        <Route
+          path="/profile"
+          element={<ProtectedRoute><ProfilePage /></ProtectedRoute>}
+        />
+        <Route
+          path="/notifications"
+          element={<ProtectedRoute><NotificationsPage /></ProtectedRoute>}
+        />
+        <Route
+          path="*"
+          element={<Navigate to="/auth?mode=login&redirect=1" replace />}
+        />
       </Routes>
     );
   }

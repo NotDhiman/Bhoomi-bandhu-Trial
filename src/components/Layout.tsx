@@ -11,6 +11,7 @@ import {
   HelpCircle,
   Home,
   Landmark,
+  Lock,
   LogIn,
   LogOut,
   Menu,
@@ -36,44 +37,57 @@ interface NavItem {
   customLabel?: string;
   icon: React.ComponentType<{ className?: string }>;
   roles?: Array<"farmer" | "warehouse_owner" | "psychiatrist" | "support_staff">;
+  authOnly?: boolean;
+  requiresAuth?: boolean;
+  section: "Main" | "Farm Services" | "Account";
 }
 
+const SIDEBAR_SECTIONS: Array<NavItem["section"]> = [
+  "Main",
+  "Farm Services",
+  "Account",
+];
+
 const ADMIN_MODULES: NavItem[] = [
-  { to: "/admin", customLabel: "Dashboard", icon: Home },
-  { to: "/psychiatrist", customLabel: "Psychiatrist Desk", icon: Stethoscope },
-  { to: "/support-desk", customLabel: "Support Desk", icon: Headphones },
-  { to: "/notifications", customLabel: "Notifications", icon: Bell },
-  { to: "/profile", customLabel: "Profile", icon: User },
+  { to: "/admin", customLabel: "Dashboard", icon: Home, section: "Main" },
+  { to: "/psychiatrist", customLabel: "Psychiatrist Desk", icon: Stethoscope, section: "Main" },
+  { to: "/support-desk", customLabel: "Support Desk", icon: Headphones, section: "Main" },
+  { to: "/notifications", customLabel: "Notifications", icon: Bell, section: "Account" },
+  { to: "/profile", customLabel: "Profile", icon: User, section: "Account" },
 ];
 
 const ALL_MODULES: NavItem[] = [
-  { to: "/", labelKey: "nav.dashboard", icon: Home, roles: ["farmer", "warehouse_owner"] },
+  { to: "/", labelKey: "nav.dashboard", icon: Home, roles: ["farmer", "warehouse_owner"], authOnly: true, section: "Main" },
   {
     to: "/psychiatrist",
     customLabel: "Psychiatrist Desk",
     icon: Stethoscope,
     roles: ["psychiatrist"],
+    authOnly: true,
+    section: "Main",
   },
   {
     to: "/support-desk",
     customLabel: "Support Desk",
     icon: Headphones,
     roles: ["support_staff"],
+    authOnly: true,
+    section: "Main",
   },
-  { to: "/schemes", labelKey: "nav.schemes", icon: BookOpen, roles: ["farmer"] },
-  { to: "/eligibility", labelKey: "nav.eligibility", icon: FileCheck2, roles: ["farmer"] },
-  { to: "/warehouses", labelKey: "nav.warehouses", icon: Warehouse, roles: ["farmer"] },
-  { to: "/warehouses", customLabel: "My Warehouses", icon: Warehouse, roles: ["warehouse_owner"] },
-  { to: "/insurance", labelKey: "nav.insurance", icon: Shield, roles: ["farmer"] },
-  { to: "/insurance", customLabel: "Facility Insurance", icon: Shield, roles: ["warehouse_owner"] },
-  { to: "/loans", labelKey: "nav.loans", icon: Landmark, roles: ["farmer"] },
-  { to: "/loans", customLabel: "Commercial Loans", icon: Landmark, roles: ["warehouse_owner"] },
-  { to: "/crop-advisor", labelKey: "nav.cropAdvisor", icon: Compass, roles: ["farmer"] },
-  { to: "/chat", labelKey: "nav.chat", icon: MessageSquare, roles: ["farmer"] },
-  { to: "/wellbeing", labelKey: "nav.wellbeing", icon: HeartHandshake, roles: ["farmer"] },
-  { to: "/notifications", labelKey: "nav.notifications", icon: Bell },
-  { to: "/help", labelKey: "nav.help", icon: HelpCircle },
-  { to: "/profile", labelKey: "nav.profile", icon: User },
+  { to: "/schemes", labelKey: "nav.schemes", icon: BookOpen, roles: ["farmer"], section: "Farm Services" },
+  { to: "/eligibility", labelKey: "nav.eligibility", icon: FileCheck2, roles: ["farmer"], requiresAuth: true, section: "Farm Services" },
+  { to: "/warehouses", labelKey: "nav.warehouses", icon: Warehouse, roles: ["farmer"], requiresAuth: true, section: "Farm Services" },
+  { to: "/warehouses", customLabel: "My Warehouses", icon: Warehouse, roles: ["warehouse_owner"], authOnly: true, section: "Farm Services" },
+  { to: "/insurance", labelKey: "nav.insurance", icon: Shield, roles: ["farmer"], section: "Farm Services" },
+  { to: "/insurance", customLabel: "Facility Insurance", icon: Shield, roles: ["warehouse_owner"], section: "Farm Services" },
+  { to: "/loans", labelKey: "nav.loans", icon: Landmark, roles: ["farmer"], section: "Farm Services" },
+  { to: "/loans", customLabel: "Commercial Loans", icon: Landmark, roles: ["warehouse_owner"], section: "Farm Services" },
+  { to: "/crop-advisor", labelKey: "nav.cropAdvisor", icon: Compass, roles: ["farmer"], requiresAuth: true, section: "Farm Services" },
+  { to: "/chat", labelKey: "nav.chat", icon: MessageSquare, roles: ["farmer"], requiresAuth: true, section: "Farm Services" },
+  { to: "/wellbeing", labelKey: "nav.wellbeing", icon: HeartHandshake, roles: ["farmer"], section: "Farm Services" },
+  { to: "/notifications", labelKey: "nav.notifications", icon: Bell, authOnly: true, section: "Account" },
+  { to: "/help", labelKey: "nav.help", icon: HelpCircle, section: "Account" },
+  { to: "/profile", labelKey: "nav.profile", icon: User, authOnly: true, section: "Account" },
 ];
 
 export function Layout({ children }: { children: ReactNode }) {
@@ -105,6 +119,7 @@ export function Layout({ children }: { children: ReactNode }) {
   const visibleModules = isAdmin
     ? ADMIN_MODULES
     : ALL_MODULES.filter((item) => {
+        if (!user && item.authOnly) return false;
         if (item.roles) return item.roles.includes(activeRole);
         return true;
       });
@@ -172,60 +187,95 @@ export function Layout({ children }: { children: ReactNode }) {
       ];
 
   return (
-    <div className="min-h-screen bg-[#FAF8F3] text-[#1B2A20] flex flex-col md:flex-row">
-      {/* Desktop Left Sidebar */}
-      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-white border-r border-[#2D6A4F]/12 z-30">
-        <div className="h-16 px-5 flex items-center border-b border-[#2D6A4F]/12">
+    <div className="min-h-screen bg-[#FAF8F5] text-[#1B2A20] flex flex-col md:flex-row">
+      {/* Desktop Left Sidebar — Deep Forest Green */}
+      <aside className="hidden md:flex md:w-64 md:flex-col md:fixed md:inset-y-0 bg-[#1B4332] text-white/85 border-r border-white/10 shadow-[4px_0_24px_rgba(27,67,50,0.12)] z-30">
+        <div className="h-16 px-5 flex items-center border-b border-white/10">
           <Link
             to={homeDestination}
-            className="flex items-center gap-2.5 text-[#2D6A4F] font-display font-bold text-lg whitespace-nowrap shrink-0"
+            className="flex items-center gap-2.5 text-white font-display font-bold text-lg whitespace-nowrap shrink-0"
           >
-            <Sprout className="w-6 h-6 shrink-0" />
+            <span className="w-8 h-8 rounded-xl bg-white/15 text-[#E3F1E6] flex items-center justify-center shrink-0">
+              <Sprout className="w-5 h-5" />
+            </span>
             <span>BhoomiBandhu</span>
           </Link>
         </div>
 
         <nav
           aria-label="Primary modules"
-          className="flex-1 overflow-y-auto px-3 py-4 space-y-1"
+          className="flex-1 overflow-y-auto px-3 py-3 space-y-4"
         >
-          {visibleModules.map((item) => {
-            const Icon = item.icon;
+          {SIDEBAR_SECTIONS.map((sectionName) => {
+            const sectionItems = visibleModules.filter(
+              (m) => m.section === sectionName
+            );
+            if (sectionItems.length === 0) return null;
             return (
-              <NavLink
-                key={item.to}
-                to={item.to}
-                end={item.to === "/"}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-medium transition-colors whitespace-nowrap ${
-                    isActive
-                      ? "bg-[#EAF4EE] text-[#2D6A4F]"
-                      : "text-[#4A5A4F] hover:bg-[#F2EFE6] hover:text-[#1B2A20]"
-                  }`
-                }
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                <span className="truncate">{getItemLabel(item)}</span>
-              </NavLink>
+              <div key={sectionName} className="space-y-1">
+                <p className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-white/45">
+                  {sectionName}
+                </p>
+                {sectionItems.map((item) => {
+                  const Icon = item.icon;
+                  return (
+                    <NavLink
+                      key={item.to}
+                      to={item.to}
+                      end={item.to === "/"}
+                      className={({ isActive }) =>
+                        `group flex items-center gap-3 px-2.5 py-2 rounded-xl text-sm transition-all duration-200 whitespace-nowrap ${
+                          isActive
+                            ? "bg-[#E3F1E6] text-[#1B4332] font-bold shadow-xs"
+                            : "text-white/85 font-medium hover:bg-white/10 hover:text-white"
+                        }`
+                      }
+                    >
+                      {({ isActive }) => (
+                        <>
+                          <span
+                            className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                              isActive
+                                ? "bg-[#1B4332]/12 text-[#1B4332]"
+                                : "bg-white/10 text-white/85 group-hover:bg-white/15"
+                            }`}
+                          >
+                            <Icon className="w-4 h-4" />
+                          </span>
+                          <span className="truncate">{getItemLabel(item)}</span>
+                          {!user && item.requiresAuth && (
+                            <Lock
+                              className={`w-3.5 h-3.5 ml-auto shrink-0 ${
+                                isActive ? "text-[#1B4332]/70" : "text-white/55"
+                              }`}
+                              aria-label="Login required"
+                            />
+                          )}
+                        </>
+                      )}
+                    </NavLink>
+                  );
+                })}
+              </div>
             );
           })}
         </nav>
 
-        <div className="p-3 border-t border-[#2D6A4F]/12">
+        <div className="p-3 border-t border-white/10">
           {user ? (
-            <div className="space-y-2">
+            <div className="rounded-2xl bg-white/10 border border-white/12 p-2.5 space-y-1.5 backdrop-blur-xs">
               <Link
                 to="/profile"
-                className="flex items-center gap-3 px-3 py-2 rounded-xl hover:bg-[#F2EFE6] transition-colors"
+                className="flex items-center gap-3 px-2 py-1.5 rounded-xl hover:bg-white/10 transition-colors"
               >
-                <div className="w-8 h-8 rounded-full bg-[#EAF4EE] text-[#2D6A4F] flex items-center justify-center font-semibold text-sm shrink-0">
+                <div className="w-9 h-9 rounded-full bg-[#E3F1E6] text-[#1B4332] flex items-center justify-center font-bold text-sm shrink-0">
                   {(profile?.name || user.email || "F").charAt(0).toUpperCase()}
                 </div>
                 <div className="min-w-0">
-                  <p className="text-sm font-semibold text-[#1B2A20] truncate">
+                  <p className="text-sm font-semibold text-white truncate">
                     {profile?.name || "User"}
                   </p>
-                  <p className="text-xs text-[#4A5A4F] truncate">
+                  <p className="text-xs text-white/70 truncate">
                     {roleDisplayLabel}
                   </p>
                 </div>
@@ -233,7 +283,7 @@ export function Layout({ children }: { children: ReactNode }) {
               <button
                 type="button"
                 onClick={handleLogout}
-                className="w-full min-h-[40px] flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-medium text-red-700 hover:bg-red-50 transition-colors"
+                className="w-full min-h-[38px] flex items-center gap-2.5 px-2.5 py-1.5 rounded-xl text-sm font-medium text-red-200 hover:bg-red-500/20 hover:text-white transition-colors"
               >
                 <LogOut className="w-4 h-4 shrink-0" />
                 <span>{t("header.logout")}</span>
@@ -242,7 +292,7 @@ export function Layout({ children }: { children: ReactNode }) {
           ) : (
             <Link
               to="/auth"
-              className="w-full min-h-[44px] rounded-xl bg-[#E9A23B] hover:bg-[#DC9428] text-[#1B2A20] font-semibold text-sm flex items-center justify-center gap-2 transition-colors"
+              className="w-full min-h-[44px] rounded-xl bg-[#E9A23B] hover:bg-[#DC9428] text-[#1B2A20] font-bold text-sm flex items-center justify-center gap-2 shadow-sm transition-colors"
             >
               <LogIn className="w-4 h-4" />
               <span>{t("header.loginSignup")}</span>
@@ -254,7 +304,7 @@ export function Layout({ children }: { children: ReactNode }) {
       {/* Main Content Wrapper */}
       <div className="flex-1 md:pl-64 flex flex-col min-h-screen">
         {/* Top Bar Contract */}
-        <header className="sticky top-0 z-20 h-14 md:h-16 bg-[#FAF8F3]/95 backdrop-blur-md border-b border-[#2D6A4F]/12 px-3 sm:px-4 md:px-8 flex items-center justify-between gap-2 sm:gap-4 md:gap-8">
+        <header className="sticky top-0 z-20 h-14 md:h-16 bg-[#FAF8F5]/95 backdrop-blur-md border-b border-[#2D6A4F]/12 px-3 sm:px-4 md:px-8 flex items-center justify-between gap-2 sm:gap-4 md:gap-8">
           <div className="flex items-center gap-1 min-w-0 shrink md:hidden">
             <button
               type="button"
@@ -273,20 +323,13 @@ export function Layout({ children }: { children: ReactNode }) {
             </Link>
           </div>
 
-          <div className="hidden md:flex items-center gap-4 shrink-0">
-            {isAdmin ? (
-              <span className="text-sm font-semibold text-[#2D6A4F] whitespace-nowrap shrink-0">
+          {isAdmin && (
+            <div className="hidden md:flex items-center gap-4 shrink-0">
+              <span className="text-sm font-semibold text-[#1B4332] whitespace-nowrap shrink-0">
                 Admin Portal
               </span>
-            ) : (
-              <Link
-                to="/onboarding"
-                className="text-sm font-medium text-[#4A5A4F] hover:text-[#2D6A4F] transition-colors whitespace-nowrap shrink-0"
-              >
-                {t("header.howItWorks")}
-              </Link>
-            )}
-          </div>
+            </div>
+          )}
 
           {!isAdmin && (
             <form
@@ -326,16 +369,18 @@ export function Layout({ children }: { children: ReactNode }) {
               </Link>
             )}
             {showLanguageSelector && <LanguageSelector />}
-            <Link
-              to="/notifications"
-              aria-label={`${t("nav.notifications")} (${unreadCount} unread)`}
-              className="relative min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-xl text-[#2D6A4F] hover:bg-[#EAF4EE] transition-colors"
-            >
-              <Bell className="w-5 h-5" />
-              {unreadCount > 0 && (
-                <span className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-[#E9A23B] border border-[#FAF8F3]" />
-              )}
-            </Link>
+            {user && (
+              <Link
+                to="/notifications"
+                aria-label={`${t("nav.notifications")} (${unreadCount} unread)`}
+                className="relative min-h-[40px] min-w-[40px] sm:min-h-[44px] sm:min-w-[44px] flex items-center justify-center rounded-xl text-[#2D6A4F] hover:bg-[#EAF4EE] transition-colors"
+              >
+                <Bell className="w-5 h-5" />
+                {unreadCount > 0 && (
+                  <span className="absolute top-2 right-2 w-2.5 h-2.5 rounded-full bg-[#E9A23B] border border-[#FAF8F3]" />
+                )}
+              </Link>
+            )}
             {user ? (
               <Link
                 to="/profile"
@@ -442,6 +487,12 @@ export function Layout({ children }: { children: ReactNode }) {
                   >
                     <Icon className="w-4 h-4 shrink-0 text-[#2D6A4F]" />
                     <span>{getItemLabel(item)}</span>
+                    {!user && item.requiresAuth && (
+                      <Lock
+                        className="w-3.5 h-3.5 ml-auto text-[#4A5A4F]/60 shrink-0"
+                        aria-label="Login required"
+                      />
+                    )}
                   </Link>
                 );
               })}

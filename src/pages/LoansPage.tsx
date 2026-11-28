@@ -20,6 +20,46 @@ import {
 import { getSafeExternalUrl } from "../utils/safeUrl";
 import { usePageMeta } from "../utils/seo";
 
+function getLoanTheme(loanType: string) {
+  switch (loanType) {
+    case "Crop Loan":
+      return {
+        border: "border-l-emerald-500",
+        pill: "bg-emerald-100 text-emerald-800",
+        iconBg: "bg-emerald-100 text-emerald-700",
+        highlight: "bg-emerald-50 text-emerald-900 border-emerald-200",
+      };
+    case "Equipment Loan":
+      return {
+        border: "border-l-amber-500",
+        pill: "bg-amber-100 text-amber-900",
+        iconBg: "bg-amber-100 text-amber-700",
+        highlight: "bg-amber-50 text-amber-900 border-amber-200",
+      };
+    case "Working Capital":
+      return {
+        border: "border-l-teal-500",
+        pill: "bg-teal-100 text-teal-800",
+        iconBg: "bg-teal-100 text-teal-700",
+        highlight: "bg-teal-50 text-teal-900 border-teal-200",
+      };
+    case "Land Purchase":
+      return {
+        border: "border-l-indigo-500",
+        pill: "bg-indigo-100 text-indigo-800",
+        iconBg: "bg-indigo-100 text-indigo-700",
+        highlight: "bg-indigo-50 text-indigo-900 border-indigo-200",
+      };
+    default:
+      return {
+        border: "border-l-sky-500",
+        pill: "bg-sky-100 text-sky-800",
+        iconBg: "bg-sky-100 text-sky-700",
+        highlight: "bg-sky-50 text-sky-900 border-sky-200",
+      };
+  }
+}
+
 export function LoansPage() {
   usePageMeta({
     title: "Agricultural & Warehouse Loans | BhoomiBandhu",
@@ -224,30 +264,47 @@ export function LoansPage() {
       </div>
 
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {visibleLoans.map((loan) => (
-          <button
-            key={loan.id}
-            type="button"
-            onClick={() => openLoan(loan.id)}
-            className="text-left bg-white rounded-2xl border border-[#2D6A4F]/15 p-5 hover:border-[#2D6A4F] transition-colors flex items-start justify-between gap-4"
-          >
-            <div className="space-y-1.5">
-              <p className="text-xs font-semibold text-[#2D6A4F]">
-                {loan.loanType} · {loan.provider}
-              </p>
-              <h2 className="font-display font-semibold text-base md:text-lg text-[#1B2A20]">
-                {loan.name}
-              </h2>
-              <p className="text-sm text-[#4A5A4F] leading-relaxed">
-                {loan.summary}
-              </p>
-              <p className="text-xs font-medium text-[#1B2A20] pt-1">
-                {loan.interestSummary}
-              </p>
-            </div>
-            <ChevronRight className="w-5 h-5 text-[#2D6A4F] shrink-0 mt-1" />
-          </button>
-        ))}
+        {visibleLoans.map((loan) => {
+          const theme = getLoanTheme(loan.loanType);
+          return (
+            <button
+              key={loan.id}
+              type="button"
+              onClick={() => openLoan(loan.id)}
+              className={`group text-left bg-white rounded-2xl border border-[#2D6A4F]/12 border-l-4 ${theme.border} p-5 shadow-xs hover:shadow-lg transition-all duration-300 ease-out hover:-translate-y-1 flex items-start justify-between gap-4`}
+            >
+              <div className="flex items-start gap-3.5 min-w-0">
+                <div
+                  className={`w-11 h-11 rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110 ${theme.iconBg}`}
+                >
+                  <Landmark className="w-5 h-5" />
+                </div>
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                    <span className={`px-2.5 py-0.5 rounded-full ${theme.pill}`}>
+                      {loan.loanType}
+                    </span>
+                    <span className="text-[#4A5A4F]">{loan.provider}</span>
+                  </div>
+                  <h2 className="font-display font-bold text-base md:text-lg text-[#1B2A20]">
+                    {loan.name}
+                  </h2>
+                  <p className="text-sm text-[#4A5A4F] leading-relaxed">
+                    {loan.summary}
+                  </p>
+                  <div className="pt-1">
+                    <span
+                      className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border ${theme.highlight}`}
+                    >
+                      {loan.interestSummary}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-5 h-5 text-[#2D6A4F] shrink-0 mt-1 transition-transform duration-200 group-hover:translate-x-0.5" />
+            </button>
+          );
+        })}
       </div>
 
       {activeLoanCompanies.length > 0 && (
@@ -262,19 +319,20 @@ export function LoansPage() {
               Banks and financial institutions published by BhoomiBandhu Admin.
             </p>
           </div>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             {activeLoanCompanies.map((comp) => (
               <div
                 key={comp.id}
-                className="bg-white rounded-2xl border border-[#2D6A4F]/15 p-5 space-y-2"
+                className="bg-white rounded-2xl border border-[#2D6A4F]/12 border-l-4 border-l-teal-500 p-5 space-y-2.5 shadow-xs hover:shadow-md transition-all duration-300 hover:-translate-y-0.5"
               >
-                <p className="text-xs font-semibold text-[#2D6A4F]">
+                <span className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold bg-teal-100 text-teal-800">
                   {comp.interestOrPremium}
-                </p>
-                <h3 className="font-display font-semibold text-base text-[#1B2A20]">
+                </span>
+                <h3 className="font-display font-bold text-base text-[#1B2A20]">
                   {comp.name}
                 </h3>
-                <p className="text-xs font-medium text-[#1B2A20]">
+                <p className="text-xs font-bold text-[#1B4332] bg-[#EAF4EE] px-2.5 py-1 rounded-lg inline-block">
                   Limit: {comp.coverageOrLimit}
                 </p>
                 <p className="text-xs text-[#4A5A4F] leading-relaxed">

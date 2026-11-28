@@ -12,11 +12,14 @@ import {
   HeartHandshake,
   HelpCircle,
   Landmark,
+  MapPin,
   MessageSquare,
   Shield,
   Sprout,
+  Sun,
   Warehouse,
 } from "lucide-react";
+import heroFarmland from "../assets/images/hero_farmland.webp";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
 import { SCHEMES_DATA } from "../data/bhoomiData";
@@ -35,6 +38,8 @@ interface ServiceCardDef {
   labelKey: TranslationKey;
   descKey: TranslationKey;
   icon: React.ComponentType<{ className?: string }>;
+  badgeClass: string;
+  cardHoverClass: string;
 }
 
 const SERVICE_CARDS: ServiceCardDef[] = [
@@ -43,48 +48,64 @@ const SERVICE_CARDS: ServiceCardDef[] = [
     labelKey: "dashboard.cardSchemes",
     descKey: "dashboard.cardSchemesDesc",
     icon: BookOpen,
+    badgeClass: "bg-emerald-100 text-emerald-700 ring-1 ring-emerald-200/80",
+    cardHoverClass: "hover:border-emerald-300 hover:bg-emerald-50/50",
   },
   {
     to: "/insurance",
     labelKey: "dashboard.cardInsurance",
     descKey: "dashboard.cardInsuranceDesc",
     icon: Shield,
+    badgeClass: "bg-sky-100 text-sky-700 ring-1 ring-sky-200/80",
+    cardHoverClass: "hover:border-sky-300 hover:bg-sky-50/50",
   },
   {
     to: "/warehouses",
     labelKey: "dashboard.cardStorage",
     descKey: "dashboard.cardStorageDesc",
     icon: Warehouse,
+    badgeClass: "bg-amber-100 text-amber-700 ring-1 ring-amber-200/80",
+    cardHoverClass: "hover:border-amber-300 hover:bg-amber-50/50",
   },
   {
     to: "/loans",
     labelKey: "dashboard.cardLoans",
     descKey: "dashboard.cardLoansDesc",
     icon: Landmark,
+    badgeClass: "bg-teal-100 text-teal-700 ring-1 ring-teal-200/80",
+    cardHoverClass: "hover:border-teal-300 hover:bg-teal-50/50",
   },
   {
     to: "/crop-advisor",
     labelKey: "dashboard.cardCropAdvisor",
     descKey: "dashboard.cardCropAdvisorDesc",
     icon: Compass,
+    badgeClass: "bg-lime-100 text-lime-700 ring-1 ring-lime-200/80",
+    cardHoverClass: "hover:border-lime-300 hover:bg-lime-50/50",
   },
   {
     to: "/chat",
     labelKey: "dashboard.cardAiChat",
     descKey: "dashboard.cardAiChatDesc",
     icon: MessageSquare,
+    badgeClass: "bg-indigo-100 text-indigo-700 ring-1 ring-indigo-200/80",
+    cardHoverClass: "hover:border-indigo-300 hover:bg-indigo-50/50",
   },
   {
     to: "/wellbeing",
     labelKey: "dashboard.cardWellbeing",
     descKey: "dashboard.cardWellbeingDesc",
     icon: HeartHandshake,
+    badgeClass: "bg-rose-100 text-rose-700 ring-1 ring-rose-200/80",
+    cardHoverClass: "hover:border-rose-300 hover:bg-rose-50/50",
   },
   {
     to: "/help",
     labelKey: "dashboard.cardHelp",
     descKey: "dashboard.cardHelpDesc",
     icon: HelpCircle,
+    badgeClass: "bg-orange-100 text-orange-700 ring-1 ring-orange-200/80",
+    cardHoverClass: "hover:border-orange-300 hover:bg-orange-50/50",
   },
 ];
 
@@ -147,54 +168,69 @@ export function DashboardPage() {
     <div className="space-y-8">
       {/* Greeting + Hero Advisory Split */}
       <section className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
-        <div className="lg:col-span-7 bg-[#EAF4EE] rounded-2xl border border-[#2D6A4F]/15 p-6 md:p-8 flex flex-col justify-between">
-          <div>
-            <p className="text-xs font-semibold text-[#2D6A4F] mb-2">
-              {user
-                ? `${getRoleDisplayLabel(profile?.role, isAdmin)} · ${profile?.state || "India"}`
-                : t("dashboard.tagline")}
-            </p>
-            <h1 className="text-2xl md:text-4xl font-display font-bold text-[#1B2A20] leading-tight">
+        <div className="lg:col-span-7 relative overflow-hidden rounded-3xl bg-gradient-to-br from-[#1B4332] via-[#245A41] to-[#2D6A4F] p-6 md:p-8 text-white shadow-[0_14px_40px_rgba(27,67,50,0.22)] flex flex-col justify-between">
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute -right-12 -top-12 w-48 h-48 rounded-full bg-emerald-400/15 blur-2xl"
+          />
+          <div className="relative z-10">
+            <div className="flex flex-wrap items-center gap-2 mb-4">
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-xs border border-white/20 text-xs font-semibold text-emerald-50">
+                <Sprout className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                <span>
+                  {user
+                    ? getRoleDisplayLabel(profile?.role, isAdmin)
+                    : t("dashboard.tagline")}
+                </span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-xs border border-white/20 text-xs font-semibold text-emerald-50">
+                <MapPin className="w-3.5 h-3.5 text-emerald-200" aria-hidden="true" />
+                <span>{profile?.state || "All India"}</span>
+              </span>
+              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-white/15 backdrop-blur-xs border border-white/20 text-xs font-semibold text-amber-100">
+                <Sun className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                <span>{t("dashboard.rabiKharif")}</span>
+              </span>
+            </div>
+
+            <h1 className="text-2xl sm:text-3xl md:text-4xl font-display font-bold text-white leading-tight">
               {t("dashboard.namaste")}, {displayName}
             </h1>
-            <p className="text-sm md:text-base text-[#4A5A4F] mt-3 max-w-xl leading-relaxed">
+            <p className="text-sm md:text-base text-emerald-50/90 mt-3 max-w-xl leading-relaxed">
               {profile?.role === "warehouse_owner"
                 ? t("dashboard.heroOwnerDesc")
                 : t("dashboard.heroFarmerDesc")}
             </p>
           </div>
 
-          <div className="mt-6 flex flex-wrap items-center gap-3">
+          <div className="relative z-10 mt-6 flex flex-wrap items-center gap-3">
             <Link
               to="/eligibility"
-              className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#E9A23B] hover:bg-[#DC9428] text-[#1B2A20] font-semibold text-sm inline-flex items-center gap-2 transition-colors whitespace-nowrap"
+              className="min-h-[46px] px-5 py-2.5 rounded-2xl bg-[#E9A23B] hover:bg-[#DC9428] text-[#1B2A20] font-bold text-sm inline-flex items-center gap-2 shadow-[0_8px_22px_rgba(233,162,59,0.35)] transition-all duration-200 hover:-translate-y-0.5 whitespace-nowrap"
             >
               <FileCheck2 className="w-4 h-4" />
               <span>{t("dashboard.checkEligibility")}</span>
             </Link>
             <Link
               to={`/schemes/${featuredScheme.id}`}
-              className="min-h-[44px] px-4 py-2.5 rounded-xl bg-white border border-[#2D6A4F]/25 text-[#2D6A4F] hover:bg-[#F2EFE6] font-semibold text-sm inline-flex items-center gap-1.5 transition-colors whitespace-nowrap"
+              className="min-h-[46px] px-4 py-2.5 rounded-2xl bg-white/15 hover:bg-white/25 border border-white/30 text-white font-semibold text-sm inline-flex items-center gap-1.5 backdrop-blur-xs transition-all duration-200 hover:-translate-y-0.5 whitespace-nowrap"
             >
               <span>
-                {t("dashboard.viewScheme")}
-                {" "}
-                {featuredScheme.shortName}
+                {t("dashboard.viewScheme")} {featuredScheme.shortName}
               </span>
               <ArrowRight className="w-4 h-4" />
             </Link>
           </div>
         </div>
 
-        <div className="lg:col-span-5 rounded-2xl overflow-hidden border border-[#2D6A4F]/15 bg-white relative min-h-[220px]">
+        <div className="lg:col-span-5 rounded-3xl overflow-hidden border border-[#2D6A4F]/15 bg-white shadow-sm relative min-h-[240px] group">
           <img
-            src="/src/assets/images/hero_farmland.webp"
+            src={heroFarmland}
             alt="Green Indian agricultural fields at sunrise"
-            referrerPolicy="no-referrer"
-            className="w-full h-full object-cover lg:h-full"
+            className="w-full h-full object-cover brightness-105 saturate-115 transition-transform duration-500 group-hover:scale-105"
           />
           <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/25 to-transparent p-5 flex flex-col justify-end text-white">
-            <p className="text-xs font-medium text-amber-200">
+            <p className="text-xs font-semibold text-amber-200">
               {t("dashboard.rabiKharif")}
             </p>
             <p className="font-display font-semibold text-lg leading-snug mt-0.5">
@@ -202,7 +238,7 @@ export function DashboardPage() {
             </p>
             <Link
               to="/crop-advisor"
-              className="mt-3 inline-flex items-center gap-1.5 text-sm font-semibold text-[#E9A23B] hover:underline"
+              className="mt-3 inline-flex items-center gap-1.5 text-sm font-bold text-[#E9A23B] hover:text-amber-300 transition-colors"
             >
               <span>{t("dashboard.openCropAdvisor")}</span>
               <ArrowRight className="w-4 h-4" />
@@ -211,12 +247,12 @@ export function DashboardPage() {
         </div>
       </section>
 
-      {/* 8-Card Service Grid */}
+      {/* 8-Card DeHaat-Style Service Grid */}
       <section aria-labelledby="services-heading">
         <div className="flex items-center justify-between mb-4">
           <h2
             id="services-heading"
-            className="text-lg md:text-xl font-display font-semibold text-[#1B2A20]"
+            className="text-lg md:text-xl font-display font-bold text-[#1B2A20]"
           >
             {t("dashboard.servicesTitle")}
           </h2>
@@ -228,23 +264,29 @@ export function DashboardPage() {
           </Link>
         </div>
 
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 md:gap-4">
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3.5 md:gap-4">
           {SERVICE_CARDS.map((card) => {
             const Icon = card.icon;
             return (
               <Link
                 key={card.to}
                 to={card.to}
-                className="bg-white rounded-2xl border border-[#2D6A4F]/15 p-4 md:p-5 hover:border-[#2D6A4F] hover:bg-[#EAF4EE]/40 transition-colors flex flex-col justify-between min-h-[120px]"
+                className={`group bg-white rounded-3xl border border-[#2D6A4F]/12 p-4 md:p-5 shadow-xs hover:shadow-lg transition-all duration-300 ease-out hover:-translate-y-1 flex flex-col justify-between min-h-[142px] ${card.cardHoverClass}`}
               >
-                <div className="w-10 h-10 rounded-xl bg-[#EAF4EE] text-[#2D6A4F] flex items-center justify-center mb-3">
-                  <Icon className="w-5 h-5" />
+                <div
+                  className={`w-13 h-13 md:w-14 md:h-14 rounded-2xl flex items-center justify-center mb-3.5 transition-transform duration-300 group-hover:scale-110 ${card.badgeClass}`}
+                >
+                  <Icon className="w-6 h-6 md:w-7 md:h-7" />
                 </div>
                 <div>
-                  <p className="font-display font-semibold text-sm md:text-base text-[#1B2A20]">
-                    {t(card.labelKey)}
+                  <p className="font-display font-bold text-sm md:text-base text-[#1B2A20] flex items-center justify-between gap-1">
+                    <span className="truncate">{t(card.labelKey)}</span>
+                    <ArrowRight
+                      className="w-3.5 h-3.5 text-[#2D6A4F] opacity-0 -translate-x-1 transition-all duration-200 group-hover:opacity-100 group-hover:translate-x-0 shrink-0"
+                      aria-hidden="true"
+                    />
                   </p>
-                  <p className="text-xs text-[#4A5A4F] mt-0.5 line-clamp-1">
+                  <p className="text-xs text-[#4A5A4F] mt-1 line-clamp-2 leading-relaxed">
                     {t(card.descKey)}
                   </p>
                 </div>

@@ -196,26 +196,60 @@ export function InsurancePage() {
         </p>
       </div>
 
-      <div className="space-y-3">
-        {rolePlans.map((plan) => (
-          <button
-            key={plan.id}
-            type="button"
-            onClick={() => openPlan(plan.id)}
-            className="w-full text-left bg-white rounded-2xl border border-[#2D6A4F]/15 p-5 hover:border-[#2D6A4F] transition-colors flex items-center justify-between gap-4"
-          >
-            <div className="space-y-1">
-              <p className="text-xs font-semibold text-[#2D6A4F]">
-                {plan.category}
-              </p>
-              <h2 className="font-display font-semibold text-base md:text-lg text-[#1B2A20]">
-                {plan.name}
-              </h2>
-              <p className="text-sm text-[#4A5A4F]">{plan.summary}</p>
-            </div>
-            <ChevronRight className="w-5 h-5 text-[#2D6A4F] shrink-0" />
-          </button>
-        ))}
+      <div className="space-y-3.5">
+        {rolePlans.map((plan, idx) => {
+          const isAlt = idx % 2 === 1;
+          const borderAccent = isAlt ? "border-l-emerald-500" : "border-l-sky-500";
+          const badgeColors = isAlt
+            ? "bg-emerald-100 text-emerald-700"
+            : "bg-sky-100 text-sky-700";
+          const pillColors = isAlt
+            ? "bg-emerald-100 text-emerald-800"
+            : "bg-sky-100 text-sky-800";
+          const highlightColors = isAlt
+            ? "bg-emerald-50 text-emerald-900 border-emerald-200"
+            : "bg-sky-50 text-sky-900 border-sky-200";
+          const highlightText =
+            plan.premiumAndCoverage[0] || "Subsidized Crop Cover";
+
+          return (
+            <button
+              key={plan.id}
+              type="button"
+              onClick={() => openPlan(plan.id)}
+              className={`group w-full text-left bg-white rounded-2xl border border-[#2D6A4F]/12 border-l-4 ${borderAccent} p-5 shadow-xs hover:shadow-lg transition-all duration-300 ease-out hover:-translate-y-1 flex items-center justify-between gap-4`}
+            >
+              <div className="flex items-start gap-4 min-w-0">
+                <div
+                  className={`w-12 h-12 rounded-2xl flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110 ${badgeColors}`}
+                >
+                  <Shield className="w-6 h-6" />
+                </div>
+                <div className="space-y-1.5 min-w-0">
+                  <span
+                    className={`inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold ${pillColors}`}
+                  >
+                    {plan.category}
+                  </span>
+                  <h2 className="font-display font-bold text-base md:text-lg text-[#1B2A20]">
+                    {plan.name}
+                  </h2>
+                  <p className="text-sm text-[#4A5A4F] leading-relaxed">
+                    {plan.summary}
+                  </p>
+                  <div className="pt-1">
+                    <span
+                      className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold border ${highlightColors}`}
+                    >
+                      {highlightText}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <ChevronRight className="w-5 h-5 text-[#2D6A4F] shrink-0 transition-transform duration-200 group-hover:translate-x-0.5" />
+            </button>
+          );
+        })}
       </div>
 
       {activeInsuranceCompanies.length > 0 && (
@@ -234,15 +268,15 @@ export function InsurancePage() {
             {activeInsuranceCompanies.map((comp) => (
               <div
                 key={comp.id}
-                className="bg-white rounded-2xl border border-[#2D6A4F]/15 p-5 space-y-2"
+                className="bg-white rounded-2xl border border-[#2D6A4F]/12 border-l-4 border-l-indigo-500 p-5 space-y-2.5 shadow-xs hover:shadow-md transition-all duration-300 hover:-translate-y-0.5"
               >
-                <p className="text-xs font-semibold text-[#2D6A4F]">
+                <span className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-bold bg-indigo-100 text-indigo-800">
                   {comp.interestOrPremium}
-                </p>
-                <h3 className="font-display font-semibold text-base text-[#1B2A20]">
+                </span>
+                <h3 className="font-display font-bold text-base text-[#1B2A20]">
                   {comp.name}
                 </h3>
-                <p className="text-xs font-medium text-[#1B2A20]">
+                <p className="text-xs font-bold text-[#1B4332] bg-[#EAF4EE] px-2.5 py-1 rounded-lg inline-block">
                   Coverage: {comp.coverageOrLimit}
                 </p>
                 <p className="text-xs text-[#4A5A4F] leading-relaxed">

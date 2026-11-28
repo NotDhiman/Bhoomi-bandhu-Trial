@@ -81,6 +81,7 @@ export function AuthPage() {
 
   const urlMode =
     searchParams.get("mode") === "register" ? "register" : "login";
+  const isRedirected = searchParams.get("redirect") === "1";
   const [mode, setMode] = useState<"login" | "register" | "forgot">(urlMode);
   const [role, setRole] = useState<PublicSignupRole>("farmer");
   const [name, setName] = useState("");
@@ -283,6 +284,18 @@ export function AuthPage() {
                   ? "Choose your role and get started in seconds."
                   : "Enter your registered email address and we will send a reset link."}
               </p>
+
+              {isRedirected && !error && !infoMessage && (
+                <div
+                  role="status"
+                  className="mb-4 p-3.5 rounded-xl bg-[#E3F1E6] border border-[#1B4332]/25 text-[#1B4332] text-sm font-medium flex items-start gap-2.5"
+                >
+                  <AlertCircle className="w-4 h-4 shrink-0 mt-0.5 text-[#1B4332]" />
+                  <span>
+                    Please log in or register free to access this feature.
+                  </span>
+                </div>
+              )}
 
               {error && (
                 <div

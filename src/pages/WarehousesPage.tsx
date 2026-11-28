@@ -562,35 +562,40 @@ export function WarehousesPage() {
                 <Link
                   key={wh.id}
                   to={`/warehouses/${wh.id}`}
-                  className="bg-white rounded-2xl border border-[#2D6A4F]/15 p-5 hover:border-[#2D6A4F] transition-colors flex flex-col justify-between gap-4"
+                  className="group bg-white rounded-2xl border border-[#2D6A4F]/12 border-l-4 border-l-amber-500 p-5 shadow-xs hover:shadow-lg transition-all duration-300 ease-out hover:-translate-y-1 flex flex-col justify-between gap-4"
                 >
                   <div>
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <p className="text-xs font-medium text-[#4A5A4F]">
-                          {wh.cityState} Â· {wh.distanceKm} km away
-                        </p>
-                        <h2 className="font-display font-semibold text-lg text-[#1B2A20] mt-0.5">
-                          {wh.name}
-                        </h2>
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="flex items-start gap-3 min-w-0">
+                        <div className="w-11 h-11 rounded-2xl bg-amber-100 text-amber-700 flex items-center justify-center shrink-0 transition-transform duration-300 group-hover:scale-110">
+                          <Warehouse className="w-5 h-5" />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="inline-flex px-2.5 py-0.5 rounded-full text-xs font-semibold bg-amber-50 text-amber-900 border border-amber-200">
+                            {wh.cityState} · {wh.distanceKm} km away
+                          </span>
+                          <h2 className="font-display font-bold text-lg text-[#1B2A20] mt-1.5">
+                            {wh.name}
+                          </h2>
+                        </div>
                       </div>
-                      <span className="inline-flex items-center gap-1 text-xs font-semibold text-[#1B2A20] tabular-nums shrink-0">
-                        <Star className="w-4 h-4 text-[#E9A23B] fill-[#E9A23B]" />
+                      <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900 tabular-nums shrink-0">
+                        <Star className="w-3.5 h-3.5 text-[#E9A23B] fill-[#E9A23B]" />
                         {wh.rating.toFixed(1)}
                       </span>
                     </div>
 
-                    <p className="text-sm text-[#4A5A4F] mt-2 line-clamp-2">
+                    <p className="text-sm text-[#4A5A4F] mt-2.5 line-clamp-2 leading-relaxed">
                       {wh.description}
                     </p>
                   </div>
 
-                  <div className="pt-3 border-t border-[#2D6A4F]/10 flex items-center justify-between text-sm">
-                    <span className="text-[#4A5A4F] tabular-nums">
+                  <div className="pt-3 border-t border-[#2D6A4F]/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="px-2.5 py-1 rounded-full font-bold bg-emerald-50 text-emerald-800 border border-emerald-200 tabular-nums">
                       {wh.availableCapacityMt} MT free
                     </span>
-                    <span className="font-semibold text-[#2D6A4F] tabular-nums">
-                      Rs. {wh.pricePerQuintalMonth}/quintal/mo
+                    <span className="px-3 py-1 rounded-full font-bold bg-[#EAF4EE] text-[#1B4332] tabular-nums">
+                      ₹{wh.pricePerQuintalMonth}/quintal/mo
                     </span>
                   </div>
                 </Link>
