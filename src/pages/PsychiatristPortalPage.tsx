@@ -10,8 +10,14 @@ import {
   ToggleRight,
 } from "lucide-react";
 import { useAuth, type ConsultationRecord } from "../context/AuthContext";
+import { usePageMeta } from "../utils/seo";
 
 export function PsychiatristPortalPage() {
+  usePageMeta({
+    title: "Psychiatrist Portal | BhoomiBandhu",
+    description: "Internal specialist consultation management portal.",
+    noIndex: true,
+  });
   const {
     profile,
     isAdmin,

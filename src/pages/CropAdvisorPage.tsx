@@ -22,6 +22,7 @@ import {
 } from "../utils/cropAdvisor";
 import { useAuth } from "../context/AuthContext";
 import { useLanguage } from "../context/LanguageContext";
+import { usePageMeta } from "../utils/seo";
 
 const SOIL_TYPES: SoilTypeOption[] = [
   "Alluvial",
@@ -51,6 +52,12 @@ interface LiveWeatherData {
 }
 
 export function CropAdvisorPage() {
+  usePageMeta({
+    title: "AI Crop Advisor & Soil Recommendations | BhoomiBandhu",
+    description:
+      "Get weather-aware and soil-matched crop recommendations tailored to your district, rainfall, and NPK profile.",
+    canonicalPath: "/crop-advisor",
+  });
   const { profile, getAuthToken } = useAuth();
   const { t } = useLanguage();
   const initialPlace =

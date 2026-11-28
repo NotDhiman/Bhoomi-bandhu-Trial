@@ -15,6 +15,7 @@ import {
 import { useAuth } from "../context/AuthContext";
 import { INDIAN_STATES } from "../data/bhoomiData";
 import { getRoleDisplayLabel } from "../utils/roles";
+import { usePageMeta } from "../utils/seo";
 import {
   CONSULTATION_LANGUAGE_OPTIONS,
   CONSULTATION_MODE_OPTIONS,
@@ -25,6 +26,11 @@ import {
 } from "../utils/psychiatristSettings";
 
 export function ProfilePage() {
+  usePageMeta({
+    title: "My Profile & Settings | BhoomiBandhu",
+    description: "Manage your BhoomiBandhu account settings and saved items.",
+    noIndex: true,
+  });
   const {
     user,
     profile,

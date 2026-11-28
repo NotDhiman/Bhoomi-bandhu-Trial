@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import { SCHEMES_DATA, type SchemeItem } from "../data/bhoomiData";
 import { useAuth } from "../context/AuthContext";
+import { usePageMeta } from "../utils/seo";
 
 const CATEGORIES: Array<"All" | SchemeItem["category"]> = [
   "All",
@@ -19,6 +20,12 @@ const CATEGORIES: Array<"All" | SchemeItem["category"]> = [
 ];
 
 export function SchemesPage() {
+  usePageMeta({
+    title: "Government Schemes for Farmers | BhoomiBandhu",
+    description:
+      "Browse central and state government agricultural schemes including PM-KISAN, PMFBY, Soil Health Card, and irrigation subsidies.",
+    canonicalPath: "/schemes",
+  });
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedCategory, setSelectedCategory] = useState<
     "All" | SchemeItem["category"]

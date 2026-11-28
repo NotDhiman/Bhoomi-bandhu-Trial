@@ -1,0 +1,10 @@
+User-agent: *
+Allow: /
+Disallow: /admin
+Disallow: /support
+Disallow: /support-desk
+Disallow: /psychiatrist
+Disallow: /profile
+Disallow: /api/
+
+Sitemap: https://bhoomibandhu.in/sitemap.xml

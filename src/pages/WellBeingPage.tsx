@@ -13,8 +13,15 @@ import {
   type PsychiatristProfileItem,
 } from "../data/bhoomiData";
 import { useAuth } from "../context/AuthContext";
+import { usePageMeta } from "../utils/seo";
 
 export function WellBeingPage() {
+  usePageMeta({
+    title: "Farmer Well-Being & Mental Health Support | BhoomiBandhu",
+    description:
+      "Access confidential mental health consultations, guided breathing exercises, and rural distress support resources.",
+    canonicalPath: "/wellbeing",
+  });
   const {
     user,
     psychiatrists,

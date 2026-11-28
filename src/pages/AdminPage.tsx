@@ -18,8 +18,14 @@ import { AdminTicketsTab } from "../components/admin/AdminTicketsTab";
 import { AdminUsersTab } from "../components/admin/AdminUsersTab";
 import { AdminWarehousesTab } from "../components/admin/AdminWarehousesTab";
 import type { AdminTab } from "../components/admin/types";
+import { usePageMeta } from "../utils/seo";
 
 export function AdminPage() {
+  usePageMeta({
+    title: "Admin Portal | BhoomiBandhu",
+    description: "Internal BhoomiBandhu administrator console.",
+    noIndex: true,
+  });
   const { isAdmin, isDemoMode, allUsers, allSupportTickets } = useAuth();
 
   const [activeTab, setActiveTab] = useState<AdminTab>("overview");

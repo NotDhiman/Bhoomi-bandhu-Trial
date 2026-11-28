@@ -22,6 +22,7 @@ import { useLanguage } from "../context/LanguageContext";
 import { SCHEMES_DATA } from "../data/bhoomiData";
 import type { TranslationKey } from "../i18n/translations";
 import { getRoleDisplayLabel } from "../utils/roles";
+import { usePageMeta } from "../utils/seo";
 import {
   formatComplaintTimestamp,
   getComplaintProgressStage,
@@ -88,6 +89,12 @@ const SERVICE_CARDS: ServiceCardDef[] = [
 ];
 
 export function DashboardPage() {
+  usePageMeta({
+    title: "Home Dashboard | BhoomiBandhu",
+    description:
+      "Your daily farming companion for government schemes, crop advice, warehouse storage, insurance, loans, and well-being support.",
+    canonicalPath: "/",
+  });
   const { user, profile, isAdmin, savedSchemes, bookings, supportTickets } =
     useAuth();
   const { t } = useLanguage();

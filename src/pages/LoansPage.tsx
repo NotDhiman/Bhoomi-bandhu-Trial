@@ -18,8 +18,15 @@ import {
   getLoansForRole,
 } from "../utils/warehouseFinance";
 import { getSafeExternalUrl } from "../utils/safeUrl";
+import { usePageMeta } from "../utils/seo";
 
 export function LoansPage() {
+  usePageMeta({
+    title: "Agricultural & Warehouse Loans | BhoomiBandhu",
+    description:
+      "Compare Kisan Credit Card (KCC), crop loans, NABARD subsidies, and warehouse infrastructure financing options.",
+    canonicalPath: "/loans",
+  });
   const { profile, partnerCompanies } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedLoanId, setSelectedLoanId] = useState<string | null>(

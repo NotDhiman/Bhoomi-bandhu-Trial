@@ -11,8 +11,14 @@ import {
   Sprout,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { usePageMeta } from "../utils/seo";
 
 export function ForcePasswordChangePage() {
+  usePageMeta({
+    title: "Update Password | BhoomiBandhu",
+    description: "Complete first-login password update for your BhoomiBandhu account.",
+    noIndex: true,
+  });
   const { user, profile, completeFirstLoginPasswordChange, logOut } = useAuth();
   const navigate = useNavigate();
 

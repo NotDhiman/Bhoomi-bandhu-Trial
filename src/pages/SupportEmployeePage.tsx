@@ -23,6 +23,7 @@ import {
   type SupportTicketRecord,
 } from "../context/AuthContext";
 import { generateOneTimePassword } from "../utils/employeeAccess";
+import { usePageMeta } from "../utils/seo";
 import {
   isActiveComplaint,
   isComplaintTicket,
@@ -30,6 +31,11 @@ import {
 } from "../utils/supportTicketStats";
 
 export function SupportEmployeePage() {
+  usePageMeta({
+    title: "Support Desk Portal | BhoomiBandhu",
+    description: "Internal BhoomiBandhu support operations desk.",
+    noIndex: true,
+  });
   const {
     profile,
     isAdmin,

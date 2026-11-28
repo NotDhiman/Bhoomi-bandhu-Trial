@@ -19,8 +19,15 @@ import {
   getInsurancePlansForRole,
 } from "../utils/warehouseFinance";
 import { getSafeExternalUrl } from "../utils/safeUrl";
+import { usePageMeta } from "../utils/seo";
 
 export function InsurancePage() {
+  usePageMeta({
+    title: "Crop & Facility Insurance | BhoomiBandhu",
+    description:
+      "Explore PMFBY, weather-based crop insurance, and warehouse stock protection plans from verified partners.",
+    canonicalPath: "/insurance",
+  });
   const { profile, partnerCompanies } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const activePlanId = searchParams.get("plan");

@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { FAQS_DATA } from "../data/bhoomiData";
 import { useAuth } from "../context/AuthContext";
+import { usePageMeta } from "../utils/seo";
 import {
   COMPLAINT_SUBJECTS,
   SUPPORT_SUBJECTS,
@@ -24,6 +25,12 @@ import {
 type SubmissionMode = "support" | "complaint";
 
 export function HelpPage() {
+  usePageMeta({
+    title: "Help, FAQs & Farmer Support | BhoomiBandhu",
+    description:
+      "Find answers to common farming questions, submit support tickets, or file priority complaints with BhoomiBandhu.",
+    canonicalPath: "/help",
+  });
   const [searchParams] = useSearchParams();
   const initialTab =
     searchParams.get("tab") === "complaint" ||

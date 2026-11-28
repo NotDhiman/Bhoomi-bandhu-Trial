@@ -16,8 +16,15 @@ import { useAuth } from "../context/AuthContext";
 import { INDIAN_STATES } from "../data/bhoomiData";
 import { filterWarehousesForRegion } from "../utils/warehouseFilter";
 import type { GovWarehouseRecord } from "../utils/govWarehouseDirectory";
+import { usePageMeta } from "../utils/seo";
 
 export function WarehousesPage() {
+  usePageMeta({
+    title: "Warehouses & Cold Storage Directory | BhoomiBandhu",
+    description:
+      "Find verified WDRA godowns, cold storage facilities, and state-wise agricultural warehouses across India and book crop storage.",
+    canonicalPath: "/warehouses",
+  });
   const {
     user,
     profile,
