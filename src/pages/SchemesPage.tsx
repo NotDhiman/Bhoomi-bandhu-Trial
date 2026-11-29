@@ -9,6 +9,7 @@ import {
 } from "lucide-react";
 import { SCHEMES_DATA, type SchemeItem } from "../data/bhoomiData";
 import { useAuth } from "../context/AuthContext";
+import { useLanguage } from "../context/LanguageContext";
 import { usePageMeta } from "../utils/seo";
 
 const CATEGORIES: Array<"All" | SchemeItem["category"]> = [
@@ -79,6 +80,7 @@ export function SchemesPage() {
     "All" | SchemeItem["category"]
   >("All");
   const { isSchemeSaved } = useAuth();
+  const { t } = useLanguage();
 
   const filteredSchemes = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -102,10 +104,10 @@ export function SchemesPage() {
       <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
         <div>
           <h1 className="text-2xl md:text-3xl font-display font-bold text-[#1B2A20]">
-            Government Schemes
+            {t("schemes.title")}
           </h1>
           <p className="text-sm text-[#4A5A4F] mt-1">
-            Verified central agricultural schemes with clear documents and steps.
+            {t("schemes.subtitle")}
           </p>
         </div>
 
@@ -114,7 +116,7 @@ export function SchemesPage() {
           className="min-h-[44px] px-5 py-2.5 rounded-xl bg-[#E9A23B] hover:bg-[#DC9428] text-[#1B2A20] font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
         >
           <FileCheck2 className="w-4 h-4" />
-          <span>Check Eligibility</span>
+          <span>{t("schemes.checkEligibility")}</span>
         </Link>
       </div>
 
@@ -122,7 +124,7 @@ export function SchemesPage() {
       <div className="space-y-3">
         <div className="relative">
           <label htmlFor="schemes-search-input" className="sr-only">
-            Search government schemes
+            {t("schemes.searchPlaceholder")}
           </label>
           <Search className="w-5 h-5 text-[#4A5A4F] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
           <input
@@ -130,7 +132,7 @@ export function SchemesPage() {
             type="search"
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Search schemes..."
+            placeholder={t("schemes.searchPlaceholder")}
             className="w-full h-12 pl-11 pr-4 rounded-xl bg-white border border-[#2D6A4F]/20 text-base text-[#1B2A20] focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/30"
           />
         </div>
@@ -147,7 +149,7 @@ export function SchemesPage() {
                   : "bg-white border border-[#2D6A4F]/25 text-[#1B2A20] hover:bg-[#EAF4EE]"
               }`}
             >
-              {category}
+              {category === "All" ? t("schemes.allCategory") : category}
             </button>
           ))}
         </div>
@@ -157,7 +159,7 @@ export function SchemesPage() {
       {filteredSchemes.length === 0 ? (
         <div className="bg-white rounded-2xl border border-[#2D6A4F]/15 p-8 text-center space-y-2">
           <p className="font-semibold text-[#1B2A20]">
-            No schemes matched your search.
+            {t("schemes.emptyTitle")}
           </p>
           <button
             type="button"
@@ -167,7 +169,7 @@ export function SchemesPage() {
             }}
             className="text-sm font-semibold text-[#2D6A4F] hover:underline"
           >
-            Reset filters
+            {t("schemes.resetFilters")}
           </button>
         </div>
       ) : (
@@ -195,7 +197,7 @@ export function SchemesPage() {
                       {saved && (
                         <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#EAF4EE] text-[#1E4D38]">
                           <BookmarkCheck className="w-3.5 h-3.5" />
-                          Saved
+                          {t("schemes.savedBadge")}
                         </span>
                       )}
                     </div>

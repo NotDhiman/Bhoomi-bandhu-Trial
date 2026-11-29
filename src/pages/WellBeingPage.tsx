@@ -13,6 +13,7 @@ import {
   type PsychiatristProfileItem,
 } from "../data/bhoomiData";
 import { useAuth } from "../context/AuthContext";
+import { useLanguage } from "../context/LanguageContext";
 import { usePageMeta } from "../utils/seo";
 
 export function WellBeingPage() {
@@ -31,6 +32,7 @@ export function WellBeingPage() {
     submitSupportTicket,
   } = useAuth();
   const navigate = useNavigate();
+  const { t } = useLanguage();
 
   // Gentle 4-4-6 breathing exercise
   const [breathingActive, setBreathingActive] = useState(false);
@@ -158,12 +160,10 @@ export function WellBeingPage() {
           <HeartHandshake className="w-6 h-6" />
         </div>
         <h1 className="text-2xl md:text-3xl font-display font-bold text-[#1B2A20]">
-          You&apos;re Not Alone
+          {t("wellbeing.title")}
         </h1>
         <p className="text-base text-[#4A5A4F] leading-relaxed max-w-2xl">
-          Farming carries real seasonal pressure. Speak confidentially with a
-          BhoomiBandhu psychiatrist, use our calming breathing tool, or reach
-          free government helplines anytime.
+          {t("wellbeing.subtitle")}
         </p>
       </div>
 
@@ -208,7 +208,7 @@ export function WellBeingPage() {
           </div>
           <div>
             <h2 className="font-display font-semibold text-lg text-[#1B2A20]">
-              Consult a BhoomiBandhu Psychiatrist
+              {t("wellbeing.consultTitle")}
             </h2>
             <p className="text-sm text-[#4A5A4F]">
               Book a free, confidential 1-on-1 check-in with specialists who
@@ -292,7 +292,7 @@ export function WellBeingPage() {
                 <Calendar className="w-4 h-4" />
                 <span>
                   {doc.availableForConsult
-                    ? "Book Confidential Session"
+                    ? t("wellbeing.bookSession")
                     : "Currently Unavailable"}
                 </span>
               </button>
@@ -465,7 +465,7 @@ export function WellBeingPage() {
             <div className="flex items-center gap-2 text-[#2D6A4F]">
               <Wind className="w-5 h-5" />
               <h2 className="font-display font-semibold text-lg text-[#1B2A20]">
-                One-Minute Calm Breathing (4-4-6)
+                {t("wellbeing.breathingTitle")}
               </h2>
             </div>
             <p className="text-sm text-[#4A5A4F]">
@@ -487,7 +487,7 @@ export function WellBeingPage() {
             }}
             className="min-h-[44px] px-5 rounded-xl bg-[#EAF4EE] text-[#2D6A4F] hover:bg-[#DDECE3] font-semibold text-sm whitespace-nowrap shrink-0 transition-colors"
           >
-            {breathingActive ? "Pause Exercise" : "Start Calm Breathing"}
+            {breathingActive ? t("wellbeing.pauseBreathing") : t("wellbeing.startBreathing")}
           </button>
         </div>
 
@@ -539,7 +539,7 @@ export function WellBeingPage() {
       {/* Calm Support Callback Card */}
       <section className="bg-white rounded-2xl border border-[#2D6A4F]/15 p-6 space-y-4">
         <h2 className="font-display font-semibold text-lg text-[#1B2A20]">
-          Would you like to talk to someone from our support team?
+          {t("wellbeing.noteTitle")}
         </h2>
         <p className="text-sm text-[#4A5A4F]">
           Leave a quiet note and our company support coordinator will follow up
@@ -606,7 +606,7 @@ export function WellBeingPage() {
               {submitting
                 ? "Sending..."
                 : user
-                ? "Send Note"
+                ? t("wellbeing.sendNote")
                 : "Sign In to Send Note"}
             </button>
           </form>

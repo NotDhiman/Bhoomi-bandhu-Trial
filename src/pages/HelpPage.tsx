@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { FAQS_DATA } from "../data/bhoomiData";
 import { useAuth } from "../context/AuthContext";
+import { useLanguage } from "../context/LanguageContext";
 import { usePageMeta } from "../utils/seo";
 import {
   COMPLAINT_SUBJECTS,
@@ -42,6 +43,7 @@ export function HelpPage() {
   const [openId, setOpenId] = useState<string | null>(FAQS_DATA[0]?.id || null);
 
   const { user, supportTickets, submitSupportTicket } = useAuth();
+  const { t } = useLanguage();
   const navigate = useNavigate();
 
   const [mode, setMode] = useState<SubmissionMode>(initialTab);
@@ -137,11 +139,10 @@ export function HelpPage() {
           </div>
           <div>
             <h1 className="text-2xl md:text-3xl font-display font-bold text-[#1B2A20]">
-              Help &amp; Grievance Centre
+              {t("help.title")}
             </h1>
             <p className="text-sm text-[#4A5A4F]">
-              Common questions answered simply, direct help requests, and
-              priority complaint registration.
+              {t("help.subtitle")}
             </p>
           </div>
         </div>
@@ -152,14 +153,14 @@ export function HelpPage() {
           className="min-h-[42px] px-4 rounded-xl bg-red-50 border border-red-200 hover:bg-red-100 text-red-800 font-semibold text-xs inline-flex items-center gap-1.5 self-start sm:self-auto transition-colors shrink-0"
         >
           <Flag className="w-3.5 h-3.5" />
-          <span>Register a Complaint</span>
+          <span>{t("help.registerComplaint")}</span>
         </a>
       </div>
 
       {/* FAQ Search */}
       <div className="relative">
         <label htmlFor="faq-search" className="sr-only">
-          Search frequently asked questions
+          {t("help.searchFaqs")}
         </label>
         <Search className="w-5 h-5 text-[#4A5A4F] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
         <input
@@ -167,7 +168,7 @@ export function HelpPage() {
           type="search"
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          placeholder="Search FAQs..."
+          placeholder={t("help.searchFaqs")}
           className="w-full h-12 pl-11 pr-4 rounded-xl bg-white border border-[#2D6A4F]/20 text-base focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/30"
         />
       </div>
@@ -246,7 +247,7 @@ export function HelpPage() {
                   : "text-[#4A5A4F] hover:text-[#1B2A20]"
               }`}
             >
-              General Support
+              {t("help.supportTab")}
             </button>
             <button
               type="button"
@@ -260,7 +261,7 @@ export function HelpPage() {
               }`}
             >
               <Flag className="w-3.5 h-3.5" />
-              <span>Register a Complaint</span>
+              <span>{t("help.complaintTab")}</span>
             </button>
           </div>
         </div>
@@ -387,8 +388,8 @@ export function HelpPage() {
                 : !user
                 ? "Sign In to Continue"
                 : mode === "complaint"
-                ? "Register Priority Complaint"
-                : "Submit Support Request"}
+                ? t("help.registerComplaint")
+                : t("help.submitBtn")}
             </span>
           </button>
         </form>

@@ -1,6 +1,7 @@
 import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import { ArrowLeft, ArrowRight, CheckCircle2, RotateCcw } from "lucide-react";
+import { useLanguage } from "../context/LanguageContext";
 import { INDIAN_STATES } from "../data/bhoomiData";
 import {
   evaluateSchemeEligibility,
@@ -10,6 +11,7 @@ import {
 } from "../utils/eligibility";
 
 export function EligibilityCheckerPage() {
+  const { t } = useLanguage();
   const [step, setStep] = useState<1 | 2 | 3 | 4 | 5>(1);
   const [state, setState] = useState("Punjab");
   const [landTier, setLandTier] = useState<LandHoldingTier>("small");
@@ -27,10 +29,10 @@ export function EligibilityCheckerPage() {
     <div className="max-w-2xl mx-auto space-y-6">
       <div>
         <h1 className="text-2xl md:text-3xl font-display font-bold text-[#1B2A20]">
-          Check if you&apos;re eligible
+          {t("elig.title")}
         </h1>
         <p className="text-sm text-[#4A5A4F] mt-1">
-          Answer 4 simple questions to see which central schemes fit your farm.
+          {t("elig.subtitle")}
         </p>
       </div>
 
@@ -38,7 +40,7 @@ export function EligibilityCheckerPage() {
         <div className="bg-white rounded-2xl border border-[#2D6A4F]/15 p-6 md:p-8 space-y-6">
           <div className="space-y-2">
             <div className="flex items-center justify-between text-xs font-semibold text-[#2D6A4F]">
-              <span>Step {step} of 4</span>
+              <span>{t("elig.stepLabel")} {step} {t("elig.of4")}</span>
               <span className="tabular-nums">{step * 25}%</span>
             </div>
             <div className="h-2 rounded-full bg-[#EAF4EE] overflow-hidden">
@@ -55,7 +57,7 @@ export function EligibilityCheckerPage() {
                 htmlFor="elig-state"
                 className="block font-display font-semibold text-lg text-[#1B2A20]"
               >
-                Which state is your farm in?
+                {t("elig.q1")}
               </label>
               <select
                 id="elig-state"
@@ -75,7 +77,7 @@ export function EligibilityCheckerPage() {
           {step === 2 && (
             <div className="space-y-3">
               <p className="font-display font-semibold text-lg text-[#1B2A20]">
-                What is your approximate land holding size?
+                {t("elig.q2")}
               </p>
               <div className="space-y-2.5">
                 {[
@@ -116,7 +118,7 @@ export function EligibilityCheckerPage() {
           {step === 3 && (
             <div className="space-y-3">
               <p className="font-display font-semibold text-lg text-[#1B2A20]">
-                How do you cultivate the land?
+                {t("elig.q3")}
               </p>
               <div className="space-y-2.5">
                 {[
@@ -153,7 +155,7 @@ export function EligibilityCheckerPage() {
           {step === 4 && (
             <div className="space-y-3">
               <p className="font-display font-semibold text-lg text-[#1B2A20]">
-                What kind of support are you looking for?
+                {t("elig.q4")}
               </p>
               <div className="space-y-2.5">
                 {[
@@ -189,7 +191,7 @@ export function EligibilityCheckerPage() {
                 className="min-h-[44px] px-4 text-sm font-semibold text-[#4A5A4F] hover:text-[#1B2A20] inline-flex items-center gap-1.5"
               >
                 <ArrowLeft className="w-4 h-4" />
-                <span>Back</span>
+                <span>{t("elig.prev")}</span>
               </button>
             ) : (
               <span />
@@ -200,7 +202,7 @@ export function EligibilityCheckerPage() {
               onClick={() => setStep((s) => (s + 1) as 2 | 3 | 4 | 5)}
               className="min-h-[48px] px-7 rounded-xl bg-[#E9A23B] hover:bg-[#DC9428] text-[#1B2A20] font-semibold text-sm inline-flex items-center gap-2 transition-colors"
             >
-              <span>{step === 4 ? "See Matching Schemes" : "Next"}</span>
+              <span>{step === 4 ? t("elig.seeMatches") : t("elig.next")}</span>
               <ArrowRight className="w-4 h-4" />
             </button>
           </div>
@@ -211,8 +213,7 @@ export function EligibilityCheckerPage() {
             <CheckCircle2 className="w-7 h-7 text-[#2D6A4F] shrink-0 mt-0.5" />
             <div>
               <h2 className="text-xl font-display font-bold text-[#1B2A20]">
-                You may be eligible for {matchedSchemes.length} scheme
-                {matchedSchemes.length === 1 ? "" : "s"}
+                {t("elig.resultsTitle")} ({matchedSchemes.length})
               </h2>
               <p className="text-sm text-[#4A5A4F] mt-1">
                 Based on {state} · {landTier} holding · {farmerType} profile.
@@ -253,13 +254,13 @@ export function EligibilityCheckerPage() {
               className="min-h-[44px] px-4 rounded-xl border border-[#2D6A4F] text-[#2D6A4F] hover:bg-[#EAF4EE] font-semibold text-sm inline-flex items-center gap-2 transition-colors"
             >
               <RotateCcw className="w-4 h-4" />
-              <span>Check Again</span>
+              <span>{t("elig.checkAgain")}</span>
             </button>
             <Link
               to="/schemes"
               className="text-sm font-semibold text-[#2D6A4F] hover:underline"
             >
-              Browse all schemes
+              {t("schemes.title")}
             </Link>
           </div>
         </div>

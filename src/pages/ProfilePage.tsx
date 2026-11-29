@@ -13,6 +13,7 @@ import {
   Warehouse,
 } from "lucide-react";
 import { useAuth } from "../context/AuthContext";
+import { useLanguage } from "../context/LanguageContext";
 import { INDIAN_STATES } from "../data/bhoomiData";
 import { getRoleDisplayLabel } from "../utils/roles";
 import { usePageMeta } from "../utils/seo";
@@ -45,6 +46,7 @@ export function ProfilePage() {
     updateBookingStatus,
     logOut,
   } = useAuth();
+  const { t } = useLanguage();
   const navigate = useNavigate();
 
   const isPsychiatrist = profile?.role === "psychiatrist";
@@ -152,18 +154,17 @@ export function ProfilePage() {
           <User className="w-8 h-8" />
         </div>
         <h1 className="text-2xl font-display font-bold text-[#1B2A20]">
-          Your Profile
+          {t("profile.title")}
         </h1>
         <p className="text-sm text-[#4A5A4F]">
-          Sign in or create an account to manage your profile details and
-          workspace settings.
+          {t("profile.guestDesc")}
         </p>
         <Link
           to="/auth"
           className="min-h-[48px] px-7 rounded-xl bg-[#E9A23B] hover:bg-[#DC9428] text-[#1B2A20] font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors"
         >
           <LogIn className="w-4 h-4" />
-          <span>Log In / Sign Up</span>
+          <span>{t("header.loginSignup")}</span>
         </Link>
       </div>
     );
@@ -344,7 +345,7 @@ export function ProfilePage() {
                 htmlFor="profile-phone"
                 className="block text-sm font-medium mb-1"
               >
-                Phone Number
+                {t("profile.phoneLabel")}
               </label>
               <input
                 id="profile-phone"
@@ -436,7 +437,7 @@ export function ProfilePage() {
                     htmlFor="profile-land"
                     className="block text-sm font-medium mb-1"
                   >
-                    Land Size (Acres)
+                    {t("profile.landSizeLabel")}
                   </label>
                   <input
                     id="profile-land"
@@ -453,7 +454,7 @@ export function ProfilePage() {
                     htmlFor="profile-crops"
                     className="block text-sm font-medium mb-1"
                   >
-                    Primary Crops (comma separated)
+                    {t("profile.cropsLabel")}
                   </label>
                   <input
                     id="profile-crops"
@@ -502,7 +503,7 @@ export function ProfilePage() {
             disabled={saving}
             className="min-h-[44px] px-6 rounded-xl bg-[#E9A23B] hover:bg-[#DC9428] text-[#1B2A20] font-semibold text-sm transition-colors"
           >
-            {saving ? "Saving..." : "Save Changes"}
+            {saving ? t("profile.savingBtn") : t("profile.saveBtn")}
           </button>
         </form>
       ) : (

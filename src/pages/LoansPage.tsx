@@ -12,6 +12,7 @@ import {
 } from "lucide-react";
 import { LOANS_DATA } from "../data/bhoomiData";
 import { useAuth } from "../context/AuthContext";
+import { useLanguage } from "../context/LanguageContext";
 import {
   filterPartnerCompaniesForRole,
   getLoanFilterTabsForRole,
@@ -68,6 +69,7 @@ export function LoansPage() {
     canonicalPath: "/loans",
   });
   const { profile, partnerCompanies } = useAuth();
+  const { t } = useLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
   const [selectedLoanId, setSelectedLoanId] = useState<string | null>(
     searchParams.get("loan")
@@ -224,14 +226,10 @@ export function LoansPage() {
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl md:text-3xl font-display font-bold text-[#1B2A20]">
-          {isOwner
-            ? "Commercial Warehouse Financing & Loans"
-            : "Financial Assistance & Loans"}
+          {isOwner ? t("loans.ownerTitle") : t("loans.title")}
         </h1>
         <p className="text-sm text-[#4A5A4F] mt-1">
-          {isOwner
-            ? "Term loans, working capital overdrafts, and land purchase credit for warehouse construction and operations."
-            : "Simple explanations of institutional farm credit without hidden banking jargon."}
+          {isOwner ? t("loans.ownerSubtitle") : t("loans.subtitle")}
         </p>
       </div>
 
@@ -313,7 +311,7 @@ export function LoansPage() {
             <h2 className="font-display font-semibold text-lg text-[#1B2A20]">
               {isOwner
                 ? `Commercial Warehouse Lending Partners (${activeLoanCompanies.length})`
-                : `Verified Partner Loan Companies (${activeLoanCompanies.length})`}
+                : `${t("loans.partnersTitle")} (${activeLoanCompanies.length})`}
             </h2>
             <p className="text-xs text-[#4A5A4F]">
               Banks and financial institutions published by BhoomiBandhu Admin.
@@ -350,7 +348,7 @@ export function LoansPage() {
                       rel="noopener noreferrer"
                       className="font-semibold text-[#2D6A4F] hover:underline inline-flex items-center gap-1"
                     >
-                      <span>Portal</span>
+                      <span>{t("insurance.portal")}</span>
                       <ExternalLink className="w-3.5 h-3.5" />
                     </a>
                   )}

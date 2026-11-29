@@ -14,6 +14,7 @@ import {
 } from "lucide-react";
 import { INSURANCE_PLANS } from "../data/bhoomiData";
 import { useAuth } from "../context/AuthContext";
+import { useLanguage } from "../context/LanguageContext";
 import {
   filterPartnerCompaniesForRole,
   getInsurancePlansForRole,
@@ -29,6 +30,7 @@ export function InsurancePage() {
     canonicalPath: "/insurance",
   });
   const { profile, partnerCompanies } = useAuth();
+  const { t } = useLanguage();
   const [searchParams, setSearchParams] = useSearchParams();
   const activePlanId = searchParams.get("plan");
   const [selectedPlanId, setSelectedPlanId] = useState<string | null>(
@@ -96,7 +98,7 @@ export function InsurancePage() {
             <div className="flex items-center gap-2 text-[#2D6A4F]">
               <CheckCircle2 className="w-5 h-5" />
               <h2 className="font-display font-semibold text-base text-[#1B2A20]">
-                Eligibility
+                {t("insurance.eligibility")}
               </h2>
             </div>
             <ul className="space-y-2 text-sm text-[#4A5A4F] list-disc pl-5 leading-relaxed">
@@ -110,7 +112,7 @@ export function InsurancePage() {
             <div className="flex items-center gap-2 text-[#2D6A4F]">
               <Shield className="w-5 h-5" />
               <h2 className="font-display font-semibold text-base text-[#1B2A20]">
-                Premium &amp; Coverage
+                {t("insurance.premiumCoverage")}
               </h2>
             </div>
             <ul className="space-y-2 text-sm text-[#4A5A4F] list-disc pl-5 leading-relaxed">
@@ -124,7 +126,7 @@ export function InsurancePage() {
             <div className="flex items-center gap-2 text-[#2D6A4F]">
               <FileText className="w-5 h-5" />
               <h2 className="font-display font-semibold text-base text-[#1B2A20]">
-                Required Documents
+                {t("insurance.documents")}
               </h2>
             </div>
             <ul className="space-y-2 text-sm text-[#4A5A4F] list-disc pl-5 leading-relaxed">
@@ -138,7 +140,7 @@ export function InsurancePage() {
             <div className="flex items-center gap-2 text-[#2D6A4F]">
               <ListOrdered className="w-5 h-5" />
               <h2 className="font-display font-semibold text-base text-[#1B2A20]">
-                How to Apply
+                {t("insurance.howToApply")}
               </h2>
             </div>
             <ol className="space-y-2 text-sm text-[#4A5A4F] list-decimal pl-5 leading-relaxed">
@@ -176,14 +178,10 @@ export function InsurancePage() {
         </div>
         <div>
           <h1 className="text-2xl md:text-3xl font-display font-bold text-[#1B2A20]">
-            {isOwner
-              ? "Commercial Warehouse & Facility Insurance"
-              : "Crop Insurance"}
+            {isOwner ? t("insurance.ownerTitle") : t("insurance.title")}
           </h1>
           <p className="text-sm text-[#4A5A4F]">
-            {isOwner
-              ? "Protect your godown buildings, cold-chain machinery, construction sites, and stored inventory."
-              : "Plain-language guidance on protecting your harvest against weather risks."}
+            {isOwner ? t("insurance.ownerSubtitle") : t("insurance.subtitle")}
           </p>
         </div>
       </div>
@@ -258,7 +256,7 @@ export function InsurancePage() {
             <h2 className="font-display font-semibold text-lg text-[#1B2A20]">
               {isOwner
                 ? `Commercial Warehouse Insurance Partners (${activeInsuranceCompanies.length})`
-                : `Empaneled Crop Insurance Companies (${activeInsuranceCompanies.length})`}
+                : `${t("insurance.partnersTitle")} (${activeInsuranceCompanies.length})`}
             </h2>
             <p className="text-xs text-[#4A5A4F]">
               Insurance providers listed and maintained by BhoomiBandhu Admin.
@@ -285,7 +283,7 @@ export function InsurancePage() {
                 <div className="pt-2 flex flex-wrap items-center justify-between gap-2 text-xs">
                   <span className="font-semibold text-[#2D6A4F] inline-flex items-center gap-1">
                     <Phone className="w-3.5 h-3.5" />
-                    Helpline: {comp.contactHelpline}
+                    {t("insurance.helpline")}: {comp.contactHelpline}
                   </span>
                   {getSafeExternalUrl(comp.websiteUrl) && (
                     <a
@@ -294,7 +292,7 @@ export function InsurancePage() {
                       rel="noopener noreferrer"
                       className="font-semibold text-[#2D6A4F] hover:underline inline-flex items-center gap-1"
                     >
-                      <span>Portal</span>
+                      <span>{t("insurance.portal")}</span>
                       <ExternalLink className="w-3.5 h-3.5" />
                     </a>
                   )}
@@ -320,7 +318,7 @@ export function InsurancePage() {
             className="min-h-[48px] px-6 rounded-xl border border-[#2D6A4F] text-[#2D6A4F] hover:bg-[#EAF4EE] font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors"
           >
             <MessageSquare className="w-4 h-4" />
-            <span>Not sure which to choose? Ask AI Chat</span>
+            <span>{t("insurance.askAiCta")}</span>
           </Link>
         )}
       </div>

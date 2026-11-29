@@ -42,25 +42,28 @@ interface NavItem {
   section: "Main" | "Farm Services" | "Account";
 }
 
-const SIDEBAR_SECTIONS: Array<NavItem["section"]> = [
-  "Main",
-  "Farm Services",
-  "Account",
+const SIDEBAR_SECTIONS: Array<{
+  id: NavItem["section"];
+  labelKey: TranslationKey;
+}> = [
+  { id: "Main", labelKey: "layout.sectionMain" },
+  { id: "Farm Services", labelKey: "layout.sectionFarmServices" },
+  { id: "Account", labelKey: "layout.sectionAccount" },
 ];
 
 const ADMIN_MODULES: NavItem[] = [
-  { to: "/admin", customLabel: "Dashboard", icon: Home, section: "Main" },
-  { to: "/psychiatrist", customLabel: "Psychiatrist Desk", icon: Stethoscope, section: "Main" },
-  { to: "/support-desk", customLabel: "Support Desk", icon: Headphones, section: "Main" },
-  { to: "/notifications", customLabel: "Notifications", icon: Bell, section: "Account" },
-  { to: "/profile", customLabel: "Profile", icon: User, section: "Account" },
+  { to: "/admin", labelKey: "nav.dashboard", icon: Home, section: "Main" },
+  { to: "/psychiatrist", labelKey: "layout.psychiatristDesk", icon: Stethoscope, section: "Main" },
+  { to: "/support-desk", labelKey: "layout.supportDesk", icon: Headphones, section: "Main" },
+  { to: "/notifications", labelKey: "nav.notifications", icon: Bell, section: "Account" },
+  { to: "/profile", labelKey: "nav.profile", icon: User, section: "Account" },
 ];
 
 const ALL_MODULES: NavItem[] = [
   { to: "/", labelKey: "nav.dashboard", icon: Home, roles: ["farmer", "warehouse_owner"], authOnly: true, section: "Main" },
   {
     to: "/psychiatrist",
-    customLabel: "Psychiatrist Desk",
+    labelKey: "layout.psychiatristDesk",
     icon: Stethoscope,
     roles: ["psychiatrist"],
     authOnly: true,
@@ -68,7 +71,7 @@ const ALL_MODULES: NavItem[] = [
   },
   {
     to: "/support-desk",
-    customLabel: "Support Desk",
+    labelKey: "layout.supportDesk",
     icon: Headphones,
     roles: ["support_staff"],
     authOnly: true,
@@ -77,11 +80,11 @@ const ALL_MODULES: NavItem[] = [
   { to: "/schemes", labelKey: "nav.schemes", icon: BookOpen, roles: ["farmer"], section: "Farm Services" },
   { to: "/eligibility", labelKey: "nav.eligibility", icon: FileCheck2, roles: ["farmer"], requiresAuth: true, section: "Farm Services" },
   { to: "/warehouses", labelKey: "nav.warehouses", icon: Warehouse, roles: ["farmer"], requiresAuth: true, section: "Farm Services" },
-  { to: "/warehouses", customLabel: "My Warehouses", icon: Warehouse, roles: ["warehouse_owner"], authOnly: true, section: "Farm Services" },
+  { to: "/warehouses", labelKey: "layout.myWarehouses", icon: Warehouse, roles: ["warehouse_owner"], authOnly: true, section: "Farm Services" },
   { to: "/insurance", labelKey: "nav.insurance", icon: Shield, roles: ["farmer"], section: "Farm Services" },
-  { to: "/insurance", customLabel: "Facility Insurance", icon: Shield, roles: ["warehouse_owner"], section: "Farm Services" },
+  { to: "/insurance", labelKey: "layout.facilityInsurance", icon: Shield, roles: ["warehouse_owner"], section: "Farm Services" },
   { to: "/loans", labelKey: "nav.loans", icon: Landmark, roles: ["farmer"], section: "Farm Services" },
-  { to: "/loans", customLabel: "Commercial Loans", icon: Landmark, roles: ["warehouse_owner"], section: "Farm Services" },
+  { to: "/loans", labelKey: "layout.commercialLoans", icon: Landmark, roles: ["warehouse_owner"], section: "Farm Services" },
   { to: "/crop-advisor", labelKey: "nav.cropAdvisor", icon: Compass, roles: ["farmer"], requiresAuth: true, section: "Farm Services" },
   { to: "/chat", labelKey: "nav.chat", icon: MessageSquare, roles: ["farmer"], requiresAuth: true, section: "Farm Services" },
   { to: "/wellbeing", labelKey: "nav.wellbeing", icon: HeartHandshake, roles: ["farmer"], section: "Farm Services" },
@@ -206,15 +209,15 @@ export function Layout({ children }: { children: ReactNode }) {
           aria-label="Primary modules"
           className="flex-1 overflow-y-auto px-3 py-3 space-y-4"
         >
-          {SIDEBAR_SECTIONS.map((sectionName) => {
+          {SIDEBAR_SECTIONS.map((sec) => {
             const sectionItems = visibleModules.filter(
-              (m) => m.section === sectionName
+              (m) => m.section === sec.id
             );
             if (sectionItems.length === 0) return null;
             return (
-              <div key={sectionName} className="space-y-1">
+              <div key={sec.id} className="space-y-1">
                 <p className="px-3 pb-1 text-[11px] font-bold uppercase tracking-wider text-white/45">
-                  {sectionName}
+                  {t(sec.labelKey)}
                 </p>
                 {sectionItems.map((item) => {
                   const Icon = item.icon;
@@ -459,10 +462,10 @@ export function Layout({ children }: { children: ReactNode }) {
             <div className="p-4 border-b border-[#2D6A4F]/15 flex items-center justify-between bg-white">
               <div>
                 <p className="font-display font-semibold text-[#1B2A20]">
-                  {user ? profile?.name || "User" : "Welcome to BhoomiBandhu"}
+                  {user ? profile?.name || "User" : t("layout.guestTitle")}
                 </p>
                 <p className="text-xs text-[#4A5A4F]">
-                  {user ? roleDisplayLabel : "Sign in to continue"}
+                  {user ? roleDisplayLabel : t("layout.guestSubtitle")}
                 </p>
               </div>
               <button
