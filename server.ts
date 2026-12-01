@@ -171,7 +171,7 @@ async function startServer() {
   const app = express();
   const isProd = process.env.NODE_ENV === "production";
 
-  app.set("trust proxy", 1);
+  app.set("trust proxy", isProd ? 1 : false);
   app.disable("x-powered-by");
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -511,14 +511,16 @@ async function startServer() {
       }
 
       const found = await findUserByEmail(email);
-      if (!found) {
-        res.status(404).json({ error: "ACCOUNT_NOT_FOUND" });
-        return;
-      }
-
-      if (found.password_hash === "GOOGLE_OAUTH_USER") {
+      if (!found || found.password_hash === "GOOGLE_OAUTH_USER") {
+        await recordAuditLog({
+          userId: found?.id ?? null,
+          email,
+          eventType: "login_failed",
+          ipAddress: req.ip,
+          details: found ? "Google-only account password attempt" : "Unknown email",
+        });
         res.status(401).json({
-          error: "This account uses Google Sign-In. Please continue with Google.",
+          error: "Invalid email or password. Please verify your credentials.",
         });
         return;
       }
@@ -533,8 +535,7 @@ async function startServer() {
           details: "Invalid password",
         });
         res.status(401).json({
-          error:
-            "Incorrect email or password. Please check your credentials and try again.",
+          error: "Invalid email or password. Please verify your credentials.",
         });
         return;
       }
@@ -583,6 +584,13 @@ async function startServer() {
       if (!email || newPassword.length < 6 || newPassword.length > 128) {
         res.status(400).json({
           error: "Valid email and new password (6-128 characters) are required.",
+        });
+        return;
+      }
+
+      if (email === ADMIN_BOOTSTRAP_EMAIL) {
+        res.status(403).json({
+          error: "Administrator credentials cannot be modified via this endpoint.",
         });
         return;
       }
@@ -1368,7 +1376,7 @@ Return valid JSON only with this exact shape:
 }`;
 
         const aiResp = await ai.models.generateContent({
-          model: "gemini-2.5-flash",
+          model: "gemini-3.8-flash",
           contents: prompt,
           config: {
             responseMimeType: "application/json",

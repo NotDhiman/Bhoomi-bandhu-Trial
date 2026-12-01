@@ -186,11 +186,11 @@ async function runE2EUserFlowSuite() {
     suite: "E2E User Flow",
     name: "Reject non-existent account login",
     target: `${PROXY_BASE}/api/auth/login`,
-    expected: "404",
+    expected: "401",
     actualStatus: missingLogin.res.status,
-    passed: missingLogin.res.status === 404,
+    passed: missingLogin.res.status === 401,
     latencyMs: missingLogin.latencyMs,
-    severity: missingLogin.res.status === 404 ? "INFO" : "MEDIUM",
+    severity: missingLogin.res.status === 401 ? "INFO" : "MEDIUM",
   });
 
   return { email, token };

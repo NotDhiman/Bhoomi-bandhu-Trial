@@ -1304,14 +1304,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
     }
 
-    if (authRes.status !== 404) {
+    if (authRes.status >= 500 || authRes.status === 429) {
       const { errorText } = await parseAuthApiJson<Record<string, unknown>>(
         authRes,
-        "Incorrect email or password. Please check your credentials and try again."
+        "Unable to sign in right now. Please try again shortly."
       );
       throw new Error(
-        errorText ||
-          "Incorrect email or password. Please check your credentials and try again."
+        errorText || "Unable to sign in right now. Please try again shortly."
       );
     }
 

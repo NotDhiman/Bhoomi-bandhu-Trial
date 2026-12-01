@@ -35,6 +35,9 @@ export default defineConfig(() => {
     },
     server: {
       port: 3000,
+      fs: {
+        deny: ['.env', '.env.*', 'firebase-applet-config.json', 'server.ts', 'src/utils/db.ts'],
+      },
       proxy: {
         '/api': {
           target: 'http://127.0.0.1:8080',

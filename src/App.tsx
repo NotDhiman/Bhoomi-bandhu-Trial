@@ -340,16 +340,34 @@ function AppRoutes() {
                 />
                 <Route
                   path="/psychiatrist"
-                  element={<PsychiatristPortalPage />}
+                  element={
+                    profile?.role === "psychiatrist" ? (
+                      <PsychiatristPortalPage />
+                    ) : (
+                      <Navigate to={defaultRoute} replace />
+                    )
+                  }
                 />
-                <Route path="/support-desk" element={<SupportEmployeePage />} />
+                <Route
+                  path="/support-desk"
+                  element={
+                    profile?.role === "support_staff" ? (
+                      <SupportEmployeePage />
+                    ) : (
+                      <Navigate to={defaultRoute} replace />
+                    )
+                  }
+                />
                 <Route path="/profile" element={<ProfilePage />} />
                 <Route
                   path="/notifications"
                   element={<NotificationsPage />}
                 />
                 <Route path="/help" element={<HelpPage />} />
-                <Route path="/admin" element={<AdminPage />} />
+                <Route
+                  path="/admin"
+                  element={<Navigate to={defaultRoute} replace />}
+                />
                 <Route
                   path="*"
                   element={<Navigate to={defaultRoute} replace />}
