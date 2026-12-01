@@ -287,7 +287,8 @@ interface AuthContextValue {
     newPassword: string;
     confirmPassword: string;
   }) => Promise<void>;
-  getAuthToken: () => Promise<string | null>;
+  getAuthToken: (forceRefresh?: boolean) => Promise<string | null>;
+  getAuthHeaders: (forceRefresh?: boolean) => Promise<Record<string, string>>;
 }
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -416,28 +417,40 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       : null
   );
 
-  const getAuthToken = useCallback(async (): Promise<string | null> => {
-    if (firebaseUser) {
-      try {
-        const idToken = await firebaseUser.getIdToken();
-        if (idToken) return idToken;
-      } catch {
-        // Fall back to serverSessionTokenRef if available
+  const getAuthToken = useCallback(
+    async (forceRefresh = false): Promise<string | null> => {
+      const activeFbUser = auth.currentUser ?? firebaseUser;
+      if (activeFbUser) {
+        try {
+          const idToken = await activeFbUser.getIdToken(forceRefresh);
+          if (idToken) return idToken;
+        } catch {
+          // Fall back to serverSessionTokenRef if available
+        }
       }
-    }
-    if (serverSessionTokenRef.current) {
-      return serverSessionTokenRef.current;
-    }
-    const stored =
-      typeof window !== "undefined"
-        ? window.localStorage.getItem("bhoomi_session_token_v1")
-        : null;
-    if (stored) {
-      serverSessionTokenRef.current = stored;
-      return stored;
-    }
-    return null;
-  }, [firebaseUser]);
+      if (serverSessionTokenRef.current) {
+        return serverSessionTokenRef.current;
+      }
+      const stored =
+        typeof window !== "undefined"
+          ? window.localStorage.getItem("bhoomi_session_token_v1")
+          : null;
+      if (stored) {
+        serverSessionTokenRef.current = stored;
+        return stored;
+      }
+      return null;
+    },
+    [firebaseUser]
+  );
+
+  const getAuthHeaders = useCallback(
+    async (forceRefresh = true): Promise<Record<string, string>> => {
+      const token = await getAuthToken(forceRefresh);
+      return token ? { Authorization: `Bearer ${token}` } : {};
+    },
+    [getAuthToken]
+  );
 
   // Live Firestore collections
   const [savedSchemes, setSavedSchemes] = useState<SavedSchemeRecord[]>([]);
@@ -2385,6 +2398,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         provisionSupportEmployee,
         completeFirstLoginPasswordChange,
         getAuthToken,
+        getAuthHeaders,
       }}
     >
       {children}

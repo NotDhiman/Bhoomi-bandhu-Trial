@@ -58,15 +58,11 @@ function describeWeatherCode(code: number): string {
   return "Seasonal conditions";
 }
 
-const SYSTEM_INSTRUCTION = `You are BhoomiBandhu ("A Trusted Friend for Every Farmer"), a warm, practical, and honest agricultural assistant for Indian farmers.
-
-Core principles:
-1. Language & Tone: Speak in simple, clear, respectful everyday English (and understand common Hindi agricultural terms like Kharif, Rabi, Zaid, Mandi, Quintal, Beegha, KCC, PM-KISAN, PMFBY). Avoid complex jargon or robotic bullet dumps.
-2. Honesty & Safety:
-   - Never fabricate government scheme amounts, deadlines, or official URLs if you are unsure. Tell the farmer to verify exact dates on the official portal (e.g., pmkisan.gov.in, pmfby.gov.in) or at their nearest Common Service Centre (CSC) / Krishi Vigyan Kendra (KVK).
-   - Never give medical or psychiatric diagnoses. If a farmer expresses distress or mental health struggles, respond with warmth and gently share India's toll-free Tele-MANAS helpline (14416) and Kisan Call Centre (1800-180-1551).
-   - Crop recommendations are suggestions based on soil and weather factors, never guaranteed yield promises.
-3. Structure & Conciseness: Keep answers clear, warm, and concise (aim for under 180 words unless the farmer asks for full step-by-step instructions), organized with short bullet points or numbered steps.`;
+const SYSTEM_INSTRUCTION = `You are BhoomiBandhu, a warm, practical assistant for Indian farmers.
+- Use simple English; understand Indian farm terms (Kharif, Rabi, Zaid, Mandi, KCC, PM-KISAN, PMFBY).
+- Never invent scheme amounts, dates, or URLs; advise checking official portals, CSC, or KVK.
+- Never diagnose medically; for distress, share Tele-MANAS (14416) and Kisan Call Centre (1800-180-1551).
+- Crop advice is suggestive, not guaranteed. Keep answers concise (<150 words) with short bullets.`;
 
 interface IncomingMessage {
   role: "user" | "model";
@@ -93,16 +89,23 @@ function getGeminiClient(): GoogleGenAI | null {
 const ADMIN_BOOTSTRAP_EMAIL = "pranav25dhiman1107@gmail.com";
 
 function readFirebaseApiKey(): string | null {
-  try {
-    const raw = fs.readFileSync(
-      path.resolve(__dirname, "firebase-applet-config.json"),
-      "utf-8"
-    );
-    const parsed = JSON.parse(raw) as { apiKey?: string };
-    return parsed.apiKey || null;
-  } catch {
-    return null;
+  if (process.env.FIREBASE_API_KEY?.trim()) {
+    return process.env.FIREBASE_API_KEY.trim();
   }
+  const candidates = [
+    path.resolve(__dirname, "firebase-applet-config.json"),
+    path.resolve(process.cwd(), "firebase-applet-config.json"),
+  ];
+  for (const filePath of candidates) {
+    try {
+      const raw = fs.readFileSync(filePath, "utf-8");
+      const parsed = JSON.parse(raw) as { apiKey?: string };
+      if (parsed.apiKey) return parsed.apiKey;
+    } catch {
+      // Try next candidate
+    }
+  }
+  return null;
 }
 
 async function verifyAdminBearerToken(
@@ -224,6 +227,7 @@ async function startServer() {
 
   const authRateLimiter = new SlidingWindowRateLimiter(25, 15 * 60 * 1000);
   const aiRateLimiter = new SlidingWindowRateLimiter(30, 60 * 1000);
+  const dailyAiRateLimiter = new SlidingWindowRateLimiter(20, 24 * 60 * 60 * 1000);
   const apiRateLimiter = new SlidingWindowRateLimiter(60, 60 * 1000);
 
   function rateLimit(
@@ -255,6 +259,10 @@ async function startServer() {
   const limitAi = rateLimit(
     aiRateLimiter,
     "AI request limit reached. Please wait a moment before sending more messages."
+  );
+  const limitDailyAi = rateLimit(
+    dailyAiRateLimiter,
+    "Daily AI limit reached (20 requests per day). Please try again tomorrow."
   );
   const limitApi = rateLimit(
     apiRateLimiter,
@@ -913,7 +921,7 @@ async function startServer() {
           typeof m.text === "string" &&
           m.text.trim().length > 0
       )
-      .slice(-14)
+      .slice(-6)
       .map((m) => ({
         role: m.role,
         text: m.text.trim().slice(0, 2000),
@@ -986,7 +994,48 @@ async function startServer() {
     };
   }
 
-  app.post("/api/chat/stream", requireAuth, limitAi, async (req, res) => {
+  function prepareGeminiChat(
+    ai: GoogleGenAI,
+    messages: Array<{ role: "user" | "model"; text: string }>,
+    mode: ChatMode,
+    requestedLanguage: string
+  ) {
+    const sanitized = normalizeGeminiTurns(messages.slice(-6));
+    if (sanitized.length === 0) {
+      return { error: "Please enter a message before sending." };
+    }
+    const lastMessage = sanitized[sanitized.length - 1];
+    if (lastMessage.role !== "user") {
+      return { error: "Latest message must be from the user." };
+    }
+
+    const history = sanitized.slice(0, -1).map((m) => ({
+      role: m.role,
+      parts: [{ text: m.text.trim() }],
+    }));
+
+    const { model, thinkingLevel } = resolveChatModelConfig(mode);
+    const languageHint =
+      requestedLanguage.toLowerCase() === "english"
+        ? ""
+        : `\nRespond in ${requestedLanguage}.`;
+
+    const chat = ai.chats.create({
+      model,
+      history,
+      config: {
+        systemInstruction: `${SYSTEM_INSTRUCTION}${languageHint}`,
+        maxOutputTokens: 400,
+        thinkingConfig: {
+          thinkingLevel,
+        },
+      },
+    });
+
+    return { chat, lastMessage, model };
+  }
+
+  app.post("/api/chat/stream", requireAuth, limitAi, limitDailyAi, async (req, res) => {
     try {
       const ai = getGeminiClient();
       if (!ai) {
@@ -1004,45 +1053,18 @@ async function startServer() {
       }
 
       const { messages, mode, language: requestedLanguage } = validation.data;
-      const sanitized = normalizeGeminiTurns(messages);
-
-      if (sanitized.length === 0) {
-        res.status(400).json({ error: "Please enter a message before sending." });
+      const prepared = prepareGeminiChat(ai, messages, mode, requestedLanguage);
+      if ("error" in prepared) {
+        res.status(400).json({ error: prepared.error });
         return;
       }
 
-      const lastMessage = sanitized[sanitized.length - 1];
-      if (lastMessage.role !== "user") {
-        res.status(400).json({ error: "Latest message must be from the user." });
-        return;
-      }
-
-      const history = sanitized.slice(0, -1).map((m) => ({
-        role: m.role,
-        parts: [{ text: m.text.trim() }],
-      }));
-
-      const { model, thinkingLevel } = resolveChatModelConfig(mode);
-      const languageHint =
-        requestedLanguage.toLowerCase() === "english"
-          ? ""
-          : `\n4. Preferred Response Language: Respond clearly and naturally in ${requestedLanguage} unless the farmer specifically asks for another language.`;
+      const { chat, lastMessage, model } = prepared;
 
       res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
       res.setHeader("Cache-Control", "no-cache, no-transform");
       res.setHeader("Connection", "keep-alive");
       res.flushHeaders?.();
-
-      const chat = ai.chats.create({
-        model,
-        history,
-        config: {
-          systemInstruction: `${SYSTEM_INSTRUCTION}${languageHint}`,
-          thinkingConfig: {
-            thinkingLevel,
-          },
-        },
-      });
 
       const streamResult = await chat.sendMessageStream({
         message: lastMessage.text.trim(),
@@ -1084,7 +1106,7 @@ async function startServer() {
     }
   });
 
-  app.post("/api/chat", requireAuth, limitAi, async (req, res) => {
+  app.post("/api/chat", requireAuth, limitAi, limitDailyAi, async (req, res) => {
     try {
       const ai = getGeminiClient();
       if (!ai) {
@@ -1102,41 +1124,13 @@ async function startServer() {
       }
 
       const { messages, mode, language: requestedLanguage } = validation.data;
-      const sanitized = normalizeGeminiTurns(messages);
-
-      if (sanitized.length === 0) {
-        res.status(400).json({ error: "Please enter a message before sending." });
+      const prepared = prepareGeminiChat(ai, messages, mode, requestedLanguage);
+      if ("error" in prepared) {
+        res.status(400).json({ error: prepared.error });
         return;
       }
 
-      const lastMessage = sanitized[sanitized.length - 1];
-      if (lastMessage.role !== "user") {
-        res.status(400).json({ error: "Latest message must be from the user." });
-        return;
-      }
-
-      const history = sanitized.slice(0, -1).map((m) => ({
-        role: m.role,
-        parts: [{ text: m.text.trim() }],
-      }));
-
-      const { model, thinkingLevel } = resolveChatModelConfig(mode);
-
-      const languageHint =
-        requestedLanguage.toLowerCase() === "english"
-          ? ""
-          : `\n4. Preferred Response Language: Respond clearly and naturally in ${requestedLanguage} unless the farmer specifically asks for another language.`;
-
-      const chat = ai.chats.create({
-        model,
-        history,
-        config: {
-          systemInstruction: `${SYSTEM_INSTRUCTION}${languageHint}`,
-          thinkingConfig: {
-            thinkingLevel,
-          },
-        },
-      });
+      const { chat, lastMessage, model } = prepared;
 
       const response = await chat.sendMessage({
         message: lastMessage.text.trim(),
@@ -1158,8 +1152,19 @@ async function startServer() {
     }
   });
 
-  app.post("/api/admin/send-employee-access-email", limitApi, async (req, res) => {
+  app.post("/api/admin/send-employee-access-email", requireAuth, limitApi, async (req, res) => {
     try {
+      const verified = await verifyAdminBearerToken(
+        req.headers.authorization
+      );
+      if (!verified.ok) {
+        res.status(403).json({
+          error:
+            "Verified Administrator authorization is required to access this endpoint.",
+        });
+        return;
+      }
+
       const body = req.body as {
         employeeName?: unknown;
         employeeEmail?: unknown;
@@ -1224,17 +1229,6 @@ async function startServer() {
       const previewOnly = body.previewOnly === true;
 
       if (smtpConfigured && !previewOnly) {
-        const verified = await verifyAdminBearerToken(
-          req.headers.authorization
-        );
-        if (!verified.ok) {
-          res.status(403).json({
-            error:
-              "Verified Administrator authorization is required to dispatch live emails.",
-          });
-          return;
-        }
-
         const transporter = nodemailer.createTransport({
           host: process.env.SMTP_HOST,
           port: Number(process.env.SMTP_PORT) || 587,

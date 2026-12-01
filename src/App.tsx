@@ -324,26 +324,8 @@ function AppRoutes() {
                 />
                 <Route path="/insurance" element={<InsurancePage />} />
                 <Route path="/loans" element={<LoansPage />} />
-                <Route
-                  path="/crop-advisor"
-                  element={
-                    profile?.role === "warehouse_owner" ? (
-                      <Navigate to="/" replace />
-                    ) : (
-                      <CropAdvisorPage />
-                    )
-                  }
-                />
-                <Route
-                  path="/chat"
-                  element={
-                    profile?.role === "warehouse_owner" ? (
-                      <Navigate to="/" replace />
-                    ) : (
-                      <AiChatPage />
-                    )
-                  }
-                />
+                <Route path="/crop-advisor" element={<CropAdvisorPage />} />
+                <Route path="/chat" element={<AiChatPage />} />
                 <Route
                   path="/wellbeing"
                   element={

@@ -3,9 +3,13 @@ import { useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   Brain,
+  Mic,
+  MicOff,
   Send,
   Sprout,
+  Square,
   Trash2,
+  Volume2,
   Zap,
 } from "lucide-react";
 import {
@@ -26,6 +30,37 @@ interface ChatMessage {
 
 type ChatMode = "balanced" | "fast" | "deep";
 
+interface BrowserSpeechRecognitionEvent {
+  results: ArrayLike<ArrayLike<{ transcript: string }>>;
+}
+
+interface BrowserSpeechRecognition {
+  lang: string;
+  interimResults: boolean;
+  continuous: boolean;
+  onresult: ((event: BrowserSpeechRecognitionEvent) => void) | null;
+  onerror: ((event: { error?: string }) => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+
+type SpeechRecognitionCtor = new () => BrowserSpeechRecognition;
+
+const SPEECH_LOCALE_MAP: Record<string, string> = {
+  en: "en-IN",
+  hi: "hi-IN",
+  gu: "gu-IN",
+  mr: "mr-IN",
+  ur: "ur-IN",
+  pa: "pa-IN",
+  bn: "bn-IN",
+  ta: "ta-IN",
+  kn: "kn-IN",
+  ml: "ml-IN",
+  te: "te-IN",
+};
+
 const SUGGESTION_CHIPS = [
   "Black cotton soil crops",
   "PM-KISAN eligibility",
@@ -36,7 +71,7 @@ const SUGGESTION_CHIPS = [
 export function AiChatPage() {
   const [searchParams] = useSearchParams();
   const initialPrompt = searchParams.get("prompt") || "";
-  const { user, getAuthToken } = useAuth();
+  const { user, getAuthHeaders } = useAuth();
   const { currentLanguage, t } = useLanguage();
 
   const [mode, setMode] = useState<ChatMode>("fast");
@@ -50,7 +85,19 @@ export function AiChatPage() {
   ]);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
+  const [isListening, setIsListening] = useState(false);
+  const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+  const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+
+  useEffect(() => {
+    return () => {
+      recognitionRef.current?.stop();
+      if (typeof window !== "undefined" && "speechSynthesis" in window) {
+        window.speechSynthesis.cancel();
+      }
+    };
+  }, []);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({
@@ -78,8 +125,7 @@ export function AiChatPage() {
     const modelMsgId = `m-${Date.now()}`;
     let streamedReply = "";
 
-    const token = await getAuthToken();
-    if (!token) {
+    if (!user) {
       setError("Please sign in to your BhoomiBandhu account to chat with AI.");
       setSending(false);
       return;
@@ -88,19 +134,23 @@ export function AiChatPage() {
     try {
       const apiMessages = nextHistory
         .filter((m) => m.id !== "welcome")
+        .slice(-6)
         .map((m) => ({ role: m.role, text: m.text }));
+
+      const authHeaders = await getAuthHeaders(true);
+      const payloadBody = JSON.stringify({
+        messages: apiMessages,
+        mode,
+        language: currentLanguage.englishName,
+      });
 
       const res = await fetch("/api/chat/stream", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
-          Authorization: `Bearer ${token}`,
+          ...authHeaders,
         },
-        body: JSON.stringify({
-          messages: apiMessages,
-          mode,
-          language: currentLanguage.englishName,
-        }),
+        body: payloadBody,
       });
 
       const contentType = res.headers.get("content-type") || "";
@@ -222,6 +272,10 @@ export function AiChatPage() {
 
   const clearChat = () => {
     setError("");
+    if (typeof window !== "undefined" && "speechSynthesis" in window) {
+      window.speechSynthesis.cancel();
+    }
+    setSpeakingMsgId(null);
     setMessages([
       {
         id: "welcome",
@@ -229,6 +283,92 @@ export function AiChatPage() {
         text: t("chat.welcome"),
       },
     ]);
+  };
+
+  const speechLocale = SPEECH_LOCALE_MAP[currentLanguage.code] || "en-IN";
+
+  const toggleVoiceInput = () => {
+    setError("");
+    if (isListening) {
+      recognitionRef.current?.stop();
+      setIsListening(false);
+      return;
+    }
+
+    const win = window as unknown as {
+      SpeechRecognition?: SpeechRecognitionCtor;
+      webkitSpeechRecognition?: SpeechRecognitionCtor;
+    };
+    const SpeechRec = win.SpeechRecognition || win.webkitSpeechRecognition;
+    if (!SpeechRec) {
+      setError("Voice input is not supported in this browser. Please use Chrome or Edge.");
+      return;
+    }
+
+    try {
+      const recognition = new SpeechRec();
+      recognition.lang = speechLocale;
+      recognition.interimResults = false;
+      recognition.continuous = false;
+
+      recognition.onresult = (event) => {
+        const transcript = event.results?.[0]?.[0]?.transcript?.trim();
+        if (transcript) {
+          setInput((prev) => (prev.trim() ? `${prev.trim()} ${transcript}` : transcript));
+        }
+      };
+
+      recognition.onerror = (event) => {
+        setIsListening(false);
+        if (event.error === "not-allowed") {
+          setError("Microphone permission denied. Please allow mic access to speak.");
+        } else if (event.error && event.error !== "no-speech" && event.error !== "aborted") {
+          setError("Could not capture voice clearly. Please try again.");
+        }
+      };
+
+      recognition.onend = () => {
+        setIsListening(false);
+      };
+
+      recognitionRef.current = recognition;
+      setIsListening(true);
+      recognition.start();
+    } catch {
+      setIsListening(false);
+      setError("Unable to start voice recognition right now.");
+    }
+  };
+
+  const toggleSpeakReply = (msgId: string, text: string) => {
+    if (typeof window === "undefined" || !("speechSynthesis" in window)) {
+      setError("Audio playback is not supported in this browser.");
+      return;
+    }
+
+    window.speechSynthesis.cancel();
+    if (speakingMsgId === msgId) {
+      setSpeakingMsgId(null);
+      return;
+    }
+
+    const cleanText = text.replace(/[*#_`~>-]+/g, " ").replace(/\s+/g, " ").trim();
+    if (!cleanText) return;
+
+    const utterance = new SpeechSynthesisUtterance(cleanText);
+    utterance.lang = speechLocale;
+    const voices = window.speechSynthesis.getVoices();
+    const matchedVoice =
+      voices.find((v) => v.lang.toLowerCase() === speechLocale.toLowerCase()) ||
+      voices.find((v) => v.lang.toLowerCase().startsWith(currentLanguage.code.toLowerCase()));
+    if (matchedVoice) {
+      utterance.voice = matchedVoice;
+    }
+    utterance.onend = () => setSpeakingMsgId(null);
+    utterance.onerror = () => setSpeakingMsgId(null);
+
+    setSpeakingMsgId(msgId);
+    window.speechSynthesis.speak(utterance);
   };
 
   return (
@@ -330,7 +470,33 @@ export function AiChatPage() {
                     : "bg-white border border-[#2D6A4F]/15 text-[#1B2A20]"
                 }`}
               >
-                {msg.text}
+                <div>{msg.text}</div>
+                {!isUser && msg.text.trim() && (
+                  <div className="mt-2 pt-2 border-t border-[#2D6A4F]/10 flex items-center justify-end">
+                    <button
+                      type="button"
+                      onClick={() => toggleSpeakReply(msg.id, msg.text)}
+                      aria-label={speakingMsgId === msg.id ? "Stop listening" : "Listen to reply"}
+                      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-medium transition-colors ${
+                        speakingMsgId === msg.id
+                          ? "bg-[#2D6A4F] text-white"
+                          : "bg-[#EAF4EE] text-[#2D6A4F] hover:bg-[#DCEEE3]"
+                      }`}
+                    >
+                      {speakingMsgId === msg.id ? (
+                        <>
+                          <Square className="w-3 h-3 fill-current" />
+                          <span>Stop</span>
+                        </>
+                      ) : (
+                        <>
+                          <Volume2 className="w-3.5 h-3.5" />
+                          <span>Listen</span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
               </div>
             </div>
           );
@@ -385,9 +551,28 @@ export function AiChatPage() {
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
-            placeholder={t("chat.placeholder")}
+            placeholder={
+              isListening
+                ? `Listening (${currentLanguage.nativeName})...`
+                : t("chat.placeholder")
+            }
             className="flex-1 h-12 px-4 rounded-xl bg-[#FAF8F3] border border-[#2D6A4F]/25 text-sm md:text-base focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/30"
           />
+          <button
+            type="button"
+            onClick={toggleVoiceInput}
+            disabled={sending}
+            aria-pressed={isListening}
+            aria-label={isListening ? "Stop voice input" : `Speak in ${currentLanguage.englishName}`}
+            title={isListening ? "Stop listening" : `Speak in ${currentLanguage.nativeName}`}
+            className={`min-h-[48px] min-w-[48px] px-3 rounded-xl border font-semibold flex items-center justify-center transition-colors ${
+              isListening
+                ? "bg-red-600 border-red-600 text-white animate-pulse"
+                : "bg-[#EAF4EE] border-[#2D6A4F]/20 text-[#2D6A4F] hover:bg-[#DCEEE3]"
+            }`}
+          >
+            {isListening ? <MicOff className="w-4 h-4" /> : <Mic className="w-4 h-4" />}
+          </button>
           <button
             type="submit"
             disabled={sending || !input.trim()}

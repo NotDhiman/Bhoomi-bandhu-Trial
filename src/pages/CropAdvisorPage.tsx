@@ -58,7 +58,7 @@ export function CropAdvisorPage() {
       "Get weather-aware and soil-matched crop recommendations tailored to your district, rainfall, and NPK profile.",
     canonicalPath: "/crop-advisor",
   });
-  const { profile, getAuthToken } = useAuth();
+  const { user, profile, getAuthHeaders } = useAuth();
   const { t } = useLanguage();
   const initialPlace =
     profile?.district?.trim() || profile?.state?.trim() || "";
@@ -88,22 +88,18 @@ export function CropAdvisorPage() {
     setError("");
     setLoading(true);
 
-    const token = await getAuthToken();
-    if (!token) {
+    if (!user) {
       setError("Please sign in to your BhoomiBandhu account to consult the AI Crop Advisor.");
       setLoading(false);
       return;
     }
 
     try {
-      const res = await fetch(
-        `/api/weather?location=${encodeURIComponent(cleanLoc)}`,
-        {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        }
-      );
+      const authHeaders = await getAuthHeaders(true);
+      const weatherUrl = `/api/weather?location=${encodeURIComponent(cleanLoc)}`;
+      const res = await fetch(weatherUrl, {
+        headers: authHeaders,
+      });
       const data = (await res.json()) as LiveWeatherData & { error?: string };
 
       if (!res.ok) {
@@ -526,13 +522,13 @@ export function CropAdvisorPage() {
 
             <Link
               to={`/chat?prompt=${encodeURIComponent(
-                `My farm is in ${weather.locationName}${
+                `Farm: ${weather.locationName}${
                   weather.admin1 ? `, ${weather.admin1}` : ""
-                }. Current live weather is ${weather.temperatureC}Â°C, ${
+                }, ${weather.temperatureC}°C, ${
                   weather.humidityPct
-                }% humidity, and ${weather.rainfallMm} mm estimated monthly rain (${soilType} soil). Crop Advisor suggested ${
+                }% RH, ${weather.rainfallMm}mm/mo rain, ${soilType} soil. Suggested crop: ${
                   result.primary.crop.name
-                }. What sowing steps and precautions should I take?`
+                }. Give sowing steps and precautions.`
               )}`}
               className="flex-1 min-h-[48px] px-6 rounded-xl bg-[#E9A23B] hover:bg-[#DC9428] text-[#1B2A20] font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors"
             >
