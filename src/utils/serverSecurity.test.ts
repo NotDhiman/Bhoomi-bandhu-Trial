@@ -105,7 +105,7 @@ test("verifyAuthToken seamlessly validates server session tokens and Firebase to
       { status: 200 }
     );
 
-  const res2 = await verifyAuthToken("Bearer firebase-raw-token", {
+  const res2 = await verifyAuthToken("Bearer header.payload.signature", {
     sessionSecret,
     firebaseApiKey: "mock-key",
     fetchFn: mockFetch,
@@ -114,16 +114,21 @@ test("verifyAuthToken seamlessly validates server session tokens and Firebase to
   assert.equal(res2.uid, "fb-user-99");
   assert.equal(res2.source, "firebase");
 
-  // 3. Missing or invalid token
+  // 3. Missing or invalid token (short-circuits non-JWT without calling fetchFn)
   const res3 = await verifyAuthToken(undefined, { sessionSecret });
   assert.equal(res3.ok, false);
 
-  const res4 = await verifyAuthToken("Bearer totally-invalid-token", {
+  let fetchCalledForMalformed = false;
+  const res4 = await verifyAuthToken("Bearer totally.invalid", {
     sessionSecret,
     firebaseApiKey: "mock-key",
-    fetchFn: async () => new Response("error", { status: 401 }),
+    fetchFn: async () => {
+      fetchCalledForMalformed = true;
+      return new Response("error", { status: 401 });
+    },
   });
   assert.equal(res4.ok, false);
+  assert.equal(fetchCalledForMalformed, false);
 });
 
 test("resolveRateLimitKey prioritizes authenticated user UID over IP address", () => {
@@ -310,6 +315,13 @@ test("sanitizeProfileUpdateBody whitelists editable fields and strips protected 
   assert.equal(result.landSizeAcres, 5.5);
   assert.deepEqual(result.primaryCrops, ["Wheat", "Rice"]);
   assert.equal(result.notificationsEnabled, false);
+
+  const xssSanitized = sanitizeProfileUpdateBody({
+    name: "<script>alert(1)</script>Kisan",
+    state: "<img src=x onerror=alert(1)>Punjab",
+  });
+  assert.equal(xssSanitized.name, "alert(1)Kisan");
+  assert.equal(xssSanitized.state, "Punjab");
 });
 
 test("sanitizeDatabaseUrl strips channel_binding while preserving sslmode", () => {

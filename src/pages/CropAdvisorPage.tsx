@@ -2,15 +2,18 @@ import React, { useState } from "react";
 import { Link } from "react-router-dom";
 import {
   AlertCircle,
+  Calendar,
   ChevronDown,
   ChevronUp,
   CloudRain,
   Compass,
   Droplets,
   FlaskConical,
+  LocateFixed,
   MapPin,
   MessageSquare,
   RotateCcw,
+  Sparkles,
   Sprout,
   Thermometer,
 } from "lucide-react";
@@ -49,6 +52,22 @@ interface LiveWeatherData {
   rainfallMm: number;
   weatherSummary: string;
   soilDefaults: RegionalSoilDefaults;
+  source?: "openweather" | "open-meteo";
+}
+
+interface AiCropRecommendation {
+  name: string;
+  season: string;
+  suitabilityScore: number;
+  reason: string;
+  sowingWindow: string;
+  careTip: string;
+}
+
+interface AiCropPredictResponse {
+  source: "gemini" | "deterministic";
+  recommendations: AiCropRecommendation[];
+  disclaimer: string;
 }
 
 export function CropAdvisorPage() {
@@ -74,14 +93,76 @@ export function CropAdvisorPage() {
   const [ph, setPh] = useState(6.8);
 
   const [loading, setLoading] = useState(false);
+  const [gpsLoading, setGpsLoading] = useState(false);
   const [error, setError] = useState("");
   const [weather, setWeather] = useState<LiveWeatherData | null>(null);
   const [result, setResult] = useState<CropAdvisorResult | null>(null);
+  const [aiPrediction, setAiPrediction] = useState<AiCropPredictResponse | null>(null);
 
-  const fetchWeatherAndPredict = async (targetLocation: string) => {
+  const requestAiPrediction = async (
+    wx: LiveWeatherData,
+    soil: {
+      soilType: SoilTypeOption;
+      nitrogen: number;
+      phosphorus: number;
+      potassium: number;
+      ph: number;
+    },
+    fallback: CropAdvisorResult
+  ) => {
+    try {
+      const authHeaders = await getAuthHeaders(true);
+      const predRes = await fetch("/api/crop-advisor/predict", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...authHeaders,
+        },
+        body: JSON.stringify({
+          locationName: wx.locationName,
+          admin1: wx.admin1,
+          temperatureC: wx.temperatureC,
+          humidityPct: wx.humidityPct,
+          rainfallMm: wx.rainfallMm,
+          weatherSummary: wx.weatherSummary,
+          soilType: soil.soilType,
+          nitrogen: soil.nitrogen,
+          phosphorus: soil.phosphorus,
+          potassium: soil.potassium,
+          ph: soil.ph,
+        }),
+      });
+      if (predRes.ok) {
+        const predData = (await predRes.json()) as AiCropPredictResponse;
+        if (Array.isArray(predData.recommendations) && predData.recommendations.length > 0) {
+          setAiPrediction(predData);
+          return;
+        }
+      }
+    } catch {
+      // Fallback cleanly to deterministic crop recommendations
+    }
+    setAiPrediction({
+      source: "deterministic",
+      recommendations: [fallback.primary, ...fallback.alternatives].map((item) => ({
+        name: item.crop.name,
+        season: item.crop.season,
+        suitabilityScore: item.matchScore,
+        reason: `${item.crop.waterNote}. Matches ${soil.soilType} soil.`,
+        sowingWindow: item.crop.season,
+        careTip: item.crop.sowingTip,
+      })),
+      disclaimer: fallback.disclaimer,
+    });
+  };
+
+  const fetchWeatherAndPredict = async (
+    targetLocation: string,
+    coords?: { lat: number; lon: number }
+  ) => {
     const cleanLoc = targetLocation.trim();
-    if (cleanLoc.length < 2) {
-      setError("Please type your village, town, or district name.");
+    if (!coords && cleanLoc.length < 2) {
+      setError("Please type your village, town, district, or 6-digit PIN code.");
       return;
     }
 
@@ -96,7 +177,9 @@ export function CropAdvisorPage() {
 
     try {
       const authHeaders = await getAuthHeaders(true);
-      const weatherUrl = `/api/weather?location=${encodeURIComponent(cleanLoc)}`;
+      const weatherUrl = coords
+        ? `/api/weather?lat=${encodeURIComponent(String(coords.lat))}&lon=${encodeURIComponent(String(coords.lon))}`
+        : `/api/weather?location=${encodeURIComponent(cleanLoc)}`;
       const res = await fetch(weatherUrl, {
         headers: authHeaders,
       });
@@ -105,6 +188,12 @@ export function CropAdvisorPage() {
       if (!res.ok) {
         throw new Error(
           data.error || "Unable to fetch weather for that location."
+        );
+      }
+
+      if (coords && data.locationName) {
+        setLocationQuery(
+          data.admin1 ? `${data.locationName}, ${data.admin1}` : data.locationName
         );
       }
 
@@ -141,6 +230,18 @@ export function CropAdvisorPage() {
 
       setWeather(data);
       setResult(recommendation);
+
+      await requestAiPrediction(
+        data,
+        {
+          soilType: activeSoilType,
+          nitrogen: activeN,
+          phosphorus: activeP,
+          potassium: activeK,
+          ph: activePh,
+        },
+        recommendation
+      );
     } catch (err) {
       setError(
         err instanceof Error
@@ -152,6 +253,33 @@ export function CropAdvisorPage() {
     }
   };
 
+  const handleUseGps = () => {
+    if (typeof navigator === "undefined" || !("geolocation" in navigator)) {
+      setError("GPS location is not supported in this browser. Please enter your village or PIN code.");
+      return;
+    }
+    setError("");
+    setGpsLoading(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        setGpsLoading(false);
+        fetchWeatherAndPredict("", {
+          lat: pos.coords.latitude,
+          lon: pos.coords.longitude,
+        });
+      },
+      (geoErr) => {
+        setGpsLoading(false);
+        setError(
+          geoErr.code === geoErr.PERMISSION_DENIED
+            ? "Location permission denied. Please allow location access or type your village / 6-digit PIN code."
+            : "Could not detect GPS location right now. Please enter your village or PIN code."
+        );
+      },
+      { enableHighAccuracy: false, timeout: 10000 }
+    );
+  };
+
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     fetchWeatherAndPredict(locationQuery);
@@ -159,13 +287,15 @@ export function CropAdvisorPage() {
 
   const handleReset = () => {
     setResult(null);
+    setAiPrediction(null);
     setWeather(null);
     setError("");
   };
 
-  const handleRecomputeWithSoil = (e: React.FormEvent) => {
+  const handleRecomputeWithSoil = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!weather) return;
+    setLoading(true);
     const updated = recommendCrops({
       soilType,
       nitrogen,
@@ -177,6 +307,12 @@ export function CropAdvisorPage() {
       ph,
     });
     setResult(updated);
+    await requestAiPrediction(
+      weather,
+      { soilType, nitrogen, phosphorus, potassium, ph },
+      updated
+    );
+    setLoading(false);
   };
 
   return (
@@ -215,10 +351,20 @@ export function CropAdvisorPage() {
                 type="text"
                 value={locationQuery}
                 onChange={(e) => setLocationQuery(e.target.value)}
-                placeholder={t("cropAdvisor.locationPlaceholder")}
+                placeholder="Enter village, town, district, or 6-digit PIN (e.g. 141001)"
                 className="w-full h-12 pl-11 pr-4 rounded-xl bg-[#FAF8F3] border border-[#2D6A4F]/25 text-base text-[#1B2A20] focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/30"
               />
             </div>
+
+            <button
+              type="button"
+              onClick={handleUseGps}
+              disabled={loading || gpsLoading}
+              className="min-h-[48px] px-4 rounded-xl border border-[#2D6A4F]/30 bg-[#EAF4EE] hover:bg-[#DDECE3] disabled:opacity-60 text-[#1B4332] font-semibold text-sm inline-flex items-center justify-center gap-2 transition-colors whitespace-nowrap shrink-0"
+            >
+              <LocateFixed className="w-4 h-4" />
+              <span>{gpsLoading ? "Locating..." : "Use My GPS Location"}</span>
+            </button>
 
             <button
               type="submit"
@@ -233,6 +379,9 @@ export function CropAdvisorPage() {
               </span>
             </button>
           </div>
+          <p className="text-xs text-[#4A5A4F] mt-1.5">
+            Supports Indian villages, towns, districts, 6-digit PIN codes, or instant GPS detection.
+          </p>
         </div>
 
         {/* Quick Location Buttons */}
@@ -427,7 +576,8 @@ export function CropAdvisorPage() {
                 {weather.admin1 ? `, ${weather.admin1}` : ""}
               </p>
               <span className="text-xs font-medium text-[#2D6A4F]">
-                {weather.weatherSummary} Â· {soilType} soil profile
+                {weather.weatherSummary} · {soilType} soil profile
+                {weather.source === "openweather" ? " · OpenWeather" : ""}
               </span>
             </div>
 
@@ -438,7 +588,7 @@ export function CropAdvisorPage() {
                   <span className="truncate">Temp</span>
                 </div>
                 <p className="text-base sm:text-xl font-display font-bold text-[#1B2A20] tabular-nums mt-1">
-                  {weather.temperatureC} Â°C
+                  {weather.temperatureC} °C
                 </p>
               </div>
               <div className="bg-white rounded-xl p-3 sm:p-3.5 min-w-0">
@@ -463,52 +613,132 @@ export function CropAdvisorPage() {
           </section>
 
           {/* Primary Crop Recommendation */}
-          <div className="bg-white rounded-2xl border border-[#2D6A4F]/25 p-6 md:p-8 text-center space-y-4">
-            <div className="w-14 h-14 rounded-2xl bg-[#EAF4EE] text-[#2D6A4F] flex items-center justify-center mx-auto">
-              <Sprout className="w-8 h-8" />
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-[#2D6A4F]">
-                {result.primary.suitabilityLabel} Â· {result.primary.crop.season} Â·{" "}
-                <span className="tabular-nums">{result.primary.matchScore}%</span>{" "}
-                match
-              </p>
-              <h2 className="text-2xl md:text-3xl font-display font-bold text-[#1B2A20] mt-1">
-                {result.primary.crop.name}
-              </h2>
-            </div>
-
-            <p className="text-sm text-[#1B2A20] max-w-lg mx-auto leading-relaxed">
-              {result.primary.crop.waterNote}. {result.primary.crop.sowingTip}
-            </p>
-
-            <p className="text-xs text-[#4A5A4F] max-w-md mx-auto pt-2 border-t border-[#2D6A4F]/10">
-              {result.disclaimer}
-            </p>
-          </div>
-
-          {/* Secondary Crop Suggestions */}
-          <div className="space-y-3">
-            <h3 className="font-display font-semibold text-base text-[#1B2A20]">
-              Other Suitable Crops for {weather.locationName}
-            </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              {result.alternatives.map((alt) => (
-                <div
-                  key={alt.crop.name}
-                  className="bg-white rounded-2xl border border-[#2D6A4F]/15 p-4 space-y-1"
-                >
-                  <p className="text-xs font-semibold text-[#2D6A4F] tabular-nums">
-                    {alt.crop.season} Â· {alt.matchScore}% fit
-                  </p>
-                  <p className="font-display font-semibold text-base text-[#1B2A20]">
-                    {alt.crop.name}
-                  </p>
-                  <p className="text-xs text-[#4A5A4F]">{alt.crop.waterNote}</p>
+          {aiPrediction && aiPrediction.recommendations.length > 0 ? (
+            <>
+              <div className="bg-white rounded-2xl border border-[#2D6A4F]/25 p-6 md:p-8 text-center space-y-4">
+                <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EAF4EE] text-[#1B4332] text-xs font-semibold">
+                  <Sparkles className="w-3.5 h-3.5" />
+                  <span>
+                    {aiPrediction.source === "gemini"
+                      ? "AI-Powered Prediction (Gemini)"
+                      : "Agronomy Soil-Weather Match"}
+                  </span>
                 </div>
-              ))}
-            </div>
-          </div>
+                <div className="w-14 h-14 rounded-2xl bg-[#EAF4EE] text-[#2D6A4F] flex items-center justify-center mx-auto">
+                  <Sprout className="w-8 h-8" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-[#2D6A4F]">
+                    {aiPrediction.recommendations[0].season} ·{" "}
+                    <span className="tabular-nums">
+                      {aiPrediction.recommendations[0].suitabilityScore}%
+                    </span>{" "}
+                    suitability · Window:{" "}
+                    {aiPrediction.recommendations[0].sowingWindow}
+                  </p>
+                  <h2 className="text-2xl md:text-3xl font-display font-bold text-[#1B2A20] mt-1">
+                    {aiPrediction.recommendations[0].name}
+                  </h2>
+                </div>
+
+                <p className="text-sm text-[#1B2A20] max-w-xl mx-auto leading-relaxed">
+                  {aiPrediction.recommendations[0].reason}
+                </p>
+                <div className="max-w-xl mx-auto rounded-xl bg-[#FAF8F3] border border-[#2D6A4F]/15 px-4 py-3 text-xs text-[#1B2A20]">
+                  <span className="font-semibold text-[#2D6A4F]">Care &amp; Fertilizer Tip: </span>
+                  {aiPrediction.recommendations[0].careTip}
+                </div>
+
+                <p className="text-xs text-[#4A5A4F] max-w-md mx-auto pt-2 border-t border-[#2D6A4F]/10">
+                  {aiPrediction.disclaimer}
+                </p>
+              </div>
+
+              {/* Secondary Crop Suggestions */}
+              {aiPrediction.recommendations.length > 1 && (
+                <div className="space-y-3">
+                  <h3 className="font-display font-semibold text-base text-[#1B2A20]">
+                    Other Suitable Crops for {weather.locationName}
+                  </h3>
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {aiPrediction.recommendations.slice(1).map((rec) => (
+                      <div
+                        key={rec.name}
+                        className="bg-white rounded-2xl border border-[#2D6A4F]/15 p-4 space-y-2"
+                      >
+                        <div className="flex items-center justify-between gap-2">
+                          <span className="text-xs font-semibold text-[#2D6A4F] tabular-nums">
+                            {rec.season} · {rec.suitabilityScore}% fit
+                          </span>
+                        </div>
+                        <p className="font-display font-semibold text-base text-[#1B2A20]">
+                          {rec.name}
+                        </p>
+                        <p className="text-[11px] font-medium text-[#2D6A4F] inline-flex items-center gap-1">
+                          <Calendar className="w-3 h-3" />
+                          <span>{rec.sowingWindow}</span>
+                        </p>
+                        <p className="text-xs text-[#4A5A4F] leading-relaxed">
+                          {rec.reason}
+                        </p>
+                        <p className="text-[11px] text-[#1B2A20] bg-[#FAF8F3] rounded-lg p-2">
+                          <span className="font-semibold">Tip:</span> {rec.careTip}
+                        </p>
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </>
+          ) : (
+            <>
+              <div className="bg-white rounded-2xl border border-[#2D6A4F]/25 p-6 md:p-8 text-center space-y-4">
+                <div className="w-14 h-14 rounded-2xl bg-[#EAF4EE] text-[#2D6A4F] flex items-center justify-center mx-auto">
+                  <Sprout className="w-8 h-8" />
+                </div>
+                <div>
+                  <p className="text-xs font-semibold text-[#2D6A4F]">
+                    {result.primary.suitabilityLabel} · {result.primary.crop.season} ·{" "}
+                    <span className="tabular-nums">{result.primary.matchScore}%</span>{" "}
+                    match
+                  </p>
+                  <h2 className="text-2xl md:text-3xl font-display font-bold text-[#1B2A20] mt-1">
+                    {result.primary.crop.name}
+                  </h2>
+                </div>
+
+                <p className="text-sm text-[#1B2A20] max-w-lg mx-auto leading-relaxed">
+                  {result.primary.crop.waterNote}. {result.primary.crop.sowingTip}
+                </p>
+
+                <p className="text-xs text-[#4A5A4F] max-w-md mx-auto pt-2 border-t border-[#2D6A4F]/10">
+                  {result.disclaimer}
+                </p>
+              </div>
+
+              <div className="space-y-3">
+                <h3 className="font-display font-semibold text-base text-[#1B2A20]">
+                  Other Suitable Crops for {weather.locationName}
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  {result.alternatives.map((alt) => (
+                    <div
+                      key={alt.crop.name}
+                      className="bg-white rounded-2xl border border-[#2D6A4F]/15 p-4 space-y-1"
+                    >
+                      <p className="text-xs font-semibold text-[#2D6A4F] tabular-nums">
+                        {alt.crop.season} · {alt.matchScore}% fit
+                      </p>
+                      <p className="font-display font-semibold text-base text-[#1B2A20]">
+                        {alt.crop.name}
+                      </p>
+                      <p className="text-xs text-[#4A5A4F]">{alt.crop.waterNote}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
 
           <div className="flex flex-col sm:flex-row gap-3">
             <button

@@ -159,8 +159,10 @@ export async function verifyAuthToken(
     }
   }
 
-  // 2. Try Firebase Auth ID token
-  if (options.firebaseApiKey) {
+  // 2. Try Firebase Auth ID token (must be a 3-segment JWT before hitting external lookup)
+  const isThreeSegmentJwt =
+    /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token);
+  if (options.firebaseApiKey && isThreeSegmentJwt) {
     const fbResult = await verifyFirebaseIdToken(
       token,
       options.firebaseApiKey,
@@ -417,6 +419,14 @@ export function stripEmailHeaderInjection(value: string): string {
   return value.replace(/[\r\n\0]+/g, " ").trim();
 }
 
+export function stripHtmlAngleBrackets(value: string, maxLen: number): string {
+  return value
+    .replace(/<[^>]*>/g, "")
+    .replace(/[<>]/g, "")
+    .trim()
+    .slice(0, maxLen);
+}
+
 export function isSelfRegistrableRole(
   role: unknown
 ): role is "farmer" | "warehouse_owner" {
@@ -444,17 +454,18 @@ export function sanitizeProfileUpdateBody(body: unknown): {
     notificationsEnabled?: boolean;
   } = {};
 
-  if (typeof raw.name === "string" && raw.name.trim()) {
-    out.name = raw.name.trim().slice(0, 100);
+  if (typeof raw.name === "string") {
+    const cleanName = stripHtmlAngleBrackets(raw.name, 100);
+    if (cleanName) out.name = cleanName;
   }
   if (typeof raw.phone === "string") {
-    out.phone = raw.phone.trim().slice(0, 24);
+    out.phone = stripHtmlAngleBrackets(raw.phone, 24);
   }
   if (typeof raw.state === "string") {
-    out.state = raw.state.trim().slice(0, 80);
+    out.state = stripHtmlAngleBrackets(raw.state, 80);
   }
   if (typeof raw.district === "string") {
-    out.district = raw.district.trim().slice(0, 80);
+    out.district = stripHtmlAngleBrackets(raw.district, 80);
   }
   if (typeof raw.landSizeAcres === "number" && Number.isFinite(raw.landSizeAcres)) {
     out.landSizeAcres = Math.max(0, Math.min(100000, raw.landSizeAcres));
@@ -462,7 +473,7 @@ export function sanitizeProfileUpdateBody(body: unknown): {
   if (Array.isArray(raw.primaryCrops)) {
     out.primaryCrops = raw.primaryCrops
       .filter((c): c is string => typeof c === "string")
-      .map((c) => c.trim().slice(0, 40))
+      .map((c) => stripHtmlAngleBrackets(c, 40))
       .filter(Boolean)
       .slice(0, 10);
   }

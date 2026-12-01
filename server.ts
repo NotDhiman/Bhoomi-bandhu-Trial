@@ -13,6 +13,8 @@ import {
 import {
   estimateMonthlyRainfallMm,
   inferRegionalSoilDefaults,
+  recommendCrops,
+  type SoilTypeOption,
 } from "./src/utils/cropAdvisor.ts";
 import {
   buildNoReplyAccessEmail,
@@ -29,6 +31,7 @@ import {
   sanitizeProfileUpdateBody,
   signServerSessionToken,
   stripEmailHeaderInjection,
+  stripHtmlAngleBrackets,
   validateChatPayload,
   validateWeatherLocation,
   verifyAuthToken,
@@ -172,6 +175,7 @@ async function startServer() {
   app.disable("x-powered-by");
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("X-Frame-Options", "DENY");
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader(
       "Permissions-Policy",
@@ -184,6 +188,7 @@ async function startServer() {
         "default-src 'self'",
         "base-uri 'self'",
         "object-src 'none'",
+        "frame-ancestors 'none'",
         "script-src 'self' 'unsafe-inline' https://apis.google.com https://www.gstatic.com",
         "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
         "font-src 'self' data: https://fonts.gstatic.com",
@@ -336,7 +341,10 @@ async function startServer() {
         mustChangePassword?: unknown;
       };
 
-      const name = typeof body?.name === "string" ? body.name.trim().slice(0, 100) : "";
+      const name =
+        typeof body?.name === "string"
+          ? stripHtmlAngleBrackets(body.name, 100)
+          : "";
       const email =
         typeof body?.email === "string"
           ? body.email.trim().toLowerCase().slice(0, 160)
@@ -415,10 +423,12 @@ async function startServer() {
 
       const passwordHash = await hashPassword(password);
       const state =
-        typeof body?.state === "string" ? body.state.trim().slice(0, 80) : "";
+        typeof body?.state === "string"
+          ? stripHtmlAngleBrackets(body.state, 80)
+          : "";
       const district =
         typeof body?.district === "string"
-          ? body.district.trim().slice(0, 80)
+          ? stripHtmlAngleBrackets(body.district, 80)
           : "";
       const location = [district, state].filter(Boolean).join(", ") || null;
 
@@ -790,27 +800,212 @@ async function startServer() {
     }
   });
 
-  app.get("/api/weather", requireAuth, limitAi, async (req, res) => {
-    const validation = validateWeatherLocation(req.query.location);
-    if (!validation.valid || !validation.cleanLocation) {
-      res.status(400).json({
-        error:
-          validation.error ||
-          "Please type a valid town, district, or city name (at least 2 characters).",
-      });
-      return;
-    }
-    const cleanLocation = validation.cleanLocation;
+  interface ResolvedGeoPlace {
+    name: string;
+    admin1: string;
+    country: string;
+    latitude: number;
+    longitude: number;
+  }
 
-    try {
-      const geoUrlIn = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
-        cleanLocation
-      )}&count=5&language=en&format=json&countryCode=IN`;
-      const geoResIn = await fetch(geoUrlIn);
-      if (!geoResIn.ok) {
-        throw new Error(`Geocoding service responded with ${geoResIn.status}`);
+  async function resolveIndianLocationCoords(
+    cleanLocation: string,
+    owKey: string
+  ): Promise<ResolvedGeoPlace | null> {
+    const isPinCode = /^\d{6}$/.test(cleanLocation);
+
+    // 1. 6-digit Indian PIN code lookup (OpenWeather zip -> India Post + Nominatim fallback)
+    if (isPinCode) {
+      if (owKey) {
+        try {
+          const zipRes = await fetch(
+            `https://api.openweathermap.org/geo/1.0/zip?zip=${encodeURIComponent(
+              cleanLocation
+            )},IN&appid=${encodeURIComponent(owKey)}`
+          );
+          if (zipRes.ok) {
+            const zipData = (await zipRes.json()) as {
+              name?: string;
+              lat?: number;
+              lon?: number;
+              country?: string;
+            };
+            if (
+              typeof zipData.lat === "number" &&
+              typeof zipData.lon === "number"
+            ) {
+              return {
+                name: zipData.name || `PIN ${cleanLocation}`,
+                admin1: "",
+                country: zipData.country || "India",
+                latitude: zipData.lat,
+                longitude: zipData.lon,
+              };
+            }
+          }
+        } catch {
+          // Continue to Nominatim / India Post fallback
+        }
       }
-      let geoData = (await geoResIn.json()) as {
+
+      // Nominatim postalcode lookup
+      try {
+        const nomPinRes = await fetch(
+          `https://nominatim.openstreetmap.org/search?postalcode=${encodeURIComponent(
+            cleanLocation
+          )}&countrycodes=in&format=json&limit=1&addressdetails=1`,
+          { headers: { "User-Agent": "BhoomiBandhu/1.0 (farmer-advisory)" } }
+        );
+        if (nomPinRes.ok) {
+          const nomRows = (await nomPinRes.json()) as Array<{
+            lat?: string;
+            lon?: string;
+            display_name?: string;
+            address?: {
+              village?: string;
+              town?: string;
+              city?: string;
+              county?: string;
+              state_district?: string;
+              state?: string;
+            };
+          }>;
+          const hit = nomRows[0];
+          if (hit?.lat && hit?.lon) {
+            const addr = hit.address || {};
+            return {
+              name:
+                addr.village ||
+                addr.town ||
+                addr.city ||
+                addr.state_district ||
+                `PIN ${cleanLocation}`,
+              admin1: addr.state || "",
+              country: "India",
+              latitude: Number(hit.lat),
+              longitude: Number(hit.lon),
+            };
+          }
+        }
+      } catch {
+        // Continue to India Post fallback
+      }
+
+      // India Post PIN lookup -> geocode resolved district/state
+      try {
+        const postRes = await fetch(
+          `https://api.postalpincode.in/pincode/${encodeURIComponent(cleanLocation)}`
+        );
+        if (postRes.ok) {
+          const postData = (await postRes.json()) as Array<{
+            Status?: string;
+            PostOffice?: Array<{ Name?: string; District?: string; State?: string }>;
+          }>;
+          const po = postData[0]?.PostOffice?.[0];
+          if (po?.District) {
+            const fallback = await resolveIndianLocationCoords(
+              `${po.District}, ${po.State || "India"}`,
+              owKey
+            );
+            if (fallback) {
+              return {
+                ...fallback,
+                name: po.Name ? `${po.Name} (${cleanLocation})` : fallback.name,
+                admin1: po.State || fallback.admin1,
+              };
+            }
+          }
+        }
+      } catch {
+        // Ignore India Post failure
+      }
+      return null;
+    }
+
+    // 2. Village / town / city name: OpenWeather Direct Geocoding
+    if (owKey) {
+      try {
+        const directRes = await fetch(
+          `https://api.openweathermap.org/geo/1.0/direct?q=${encodeURIComponent(
+            cleanLocation
+          )},IN&limit=5&appid=${encodeURIComponent(owKey)}`
+        );
+        if (directRes.ok) {
+          const directData = (await directRes.json()) as Array<{
+            name?: string;
+            state?: string;
+            country?: string;
+            lat?: number;
+            lon?: number;
+          }>;
+          const hit = directData[0];
+          if (hit && typeof hit.lat === "number" && typeof hit.lon === "number") {
+            return {
+              name: hit.name || cleanLocation,
+              admin1: hit.state || "",
+              country: hit.country || "India",
+              latitude: hit.lat,
+              longitude: hit.lon,
+            };
+          }
+        }
+      } catch {
+        // Continue to Nominatim / Open-Meteo fallback
+      }
+    }
+
+    // 3. OpenStreetMap Nominatim (great for small Indian villages)
+    try {
+      const nomRes = await fetch(
+        `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(
+          cleanLocation
+        )}&countrycodes=in&format=json&limit=3&addressdetails=1`,
+        { headers: { "User-Agent": "BhoomiBandhu/1.0 (farmer-advisory)" } }
+      );
+      if (nomRes.ok) {
+        const nomRows = (await nomRes.json()) as Array<{
+          lat?: string;
+          lon?: string;
+          name?: string;
+          address?: {
+            village?: string;
+            hamlet?: string;
+            suburb?: string;
+            town?: string;
+            city?: string;
+            state_district?: string;
+            state?: string;
+          };
+        }>;
+        const hit = nomRows[0];
+        if (hit?.lat && hit?.lon) {
+          const addr = hit.address || {};
+          return {
+            name:
+              addr.village ||
+              addr.hamlet ||
+              addr.town ||
+              addr.city ||
+              hit.name ||
+              cleanLocation,
+            admin1: addr.state || "",
+            country: "India",
+            latitude: Number(hit.lat),
+            longitude: Number(hit.lon),
+          };
+        }
+      }
+    } catch {
+      // Continue to Open-Meteo geocoding
+    }
+
+    // 4. Open-Meteo Geocoding fallback (IN -> Global)
+    const geoUrlIn = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
+      cleanLocation
+    )}&count=5&language=en&format=json&countryCode=IN`;
+    const geoResIn = await fetch(geoUrlIn);
+    if (geoResIn.ok) {
+      const geoData = (await geoResIn.json()) as {
         results?: Array<{
           name: string;
           admin1?: string;
@@ -819,55 +1014,218 @@ async function startServer() {
           longitude: number;
         }>;
       };
+      const first = geoData.results?.[0];
+      if (first) {
+        return {
+          name: first.name,
+          admin1: first.admin1 || "",
+          country: first.country || "India",
+          latitude: first.latitude,
+          longitude: first.longitude,
+        };
+      }
+    }
 
-      if (!geoData.results || geoData.results.length === 0) {
-        const geoUrlGlobal = `https://geocoding-api.open-meteo.com/v1/search?name=${encodeURIComponent(
-          cleanLocation
-        )}&count=3&language=en&format=json`;
-        const geoResGlobal = await fetch(geoUrlGlobal);
-        if (geoResGlobal.ok) {
-          geoData = (await geoResGlobal.json()) as typeof geoData;
+    return null;
+  }
+
+  async function reverseGeocodeCoords(
+    lat: number,
+    lon: number,
+    owKey: string
+  ): Promise<ResolvedGeoPlace> {
+    if (owKey) {
+      try {
+        const revRes = await fetch(
+          `https://api.openweathermap.org/geo/1.0/reverse?lat=${lat}&lon=${lon}&limit=1&appid=${encodeURIComponent(
+            owKey
+          )}`
+        );
+        if (revRes.ok) {
+          const rows = (await revRes.json()) as Array<{
+            name?: string;
+            state?: string;
+            country?: string;
+          }>;
+          const hit = rows[0];
+          if (hit?.name) {
+            return {
+              name: hit.name,
+              admin1: hit.state || "",
+              country: hit.country || "India",
+              latitude: lat,
+              longitude: lon,
+            };
+          }
+        }
+      } catch {
+        // Fallback to Nominatim reverse
+      }
+    }
+
+    try {
+      const nomRev = await fetch(
+        `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${lat}&lon=${lon}`,
+        { headers: { "User-Agent": "BhoomiBandhu/1.0 (farmer-advisory)" } }
+      );
+      if (nomRev.ok) {
+        const data = (await nomRev.json()) as {
+          address?: {
+            village?: string;
+            town?: string;
+            city?: string;
+            state_district?: string;
+            state?: string;
+            country?: string;
+          };
+        };
+        const a = data.address || {};
+        return {
+          name: a.village || a.town || a.city || a.state_district || "Current GPS Location",
+          admin1: a.state || "",
+          country: a.country || "India",
+          latitude: lat,
+          longitude: lon,
+        };
+      }
+    } catch {
+      // Fallback generic label
+    }
+
+    return {
+      name: "Current GPS Location",
+      admin1: "",
+      country: "India",
+      latitude: lat,
+      longitude: lon,
+    };
+  }
+
+  app.get("/api/weather", requireAuth, limitAi, async (req, res) => {
+    const owKey = process.env.OPENWEATHER_API_KEY?.trim() || "";
+    const rawLat = req.query.lat;
+    const rawLon = req.query.lon;
+    const hasCoords =
+      typeof rawLat === "string" &&
+      typeof rawLon === "string" &&
+      rawLat.trim() !== "" &&
+      rawLon.trim() !== "";
+
+    try {
+      let place: ResolvedGeoPlace | null = null;
+
+      if (hasCoords) {
+        const lat = Number(rawLat);
+        const lon = Number(rawLon);
+        if (
+          !Number.isFinite(lat) ||
+          !Number.isFinite(lon) ||
+          lat < -90 ||
+          lat > 90 ||
+          lon < -180 ||
+          lon > 180
+        ) {
+          res.status(400).json({ error: "Invalid GPS latitude or longitude coordinates." });
+          return;
+        }
+        place = await reverseGeocodeCoords(lat, lon, owKey);
+      } else {
+        const validation = validateWeatherLocation(req.query.location);
+        if (!validation.valid || !validation.cleanLocation) {
+          res.status(400).json({
+            error:
+              validation.error ||
+              "Please type a valid village, town, district, or 6-digit PIN code.",
+          });
+          return;
+        }
+        place = await resolveIndianLocationCoords(validation.cleanLocation, owKey);
+        if (!place) {
+          res.status(404).json({
+            error: `Could not find "${validation.cleanLocation}". Try a nearby town, district, or 6-digit Indian PIN code.`,
+          });
+          return;
         }
       }
 
-      const place = geoData.results?.[0];
-      if (!place) {
-        res.status(404).json({
-          error: `Could not find "${cleanLocation}". Try a nearby district or city like Ludhiana, Nashik, Indore, or Jaipur.`,
-        });
-        return;
+      let temperatureC: number | null = null;
+      let humidityPct: number | null = null;
+      let weatherSummary = "";
+      let source: "openweather" | "open-meteo" = "open-meteo";
+
+      // Primary live weather via OpenWeatherMap
+      if (owKey) {
+        try {
+          const owUrl = `https://api.openweathermap.org/data/2.5/weather?lat=${place.latitude}&lon=${place.longitude}&units=metric&appid=${encodeURIComponent(
+            owKey
+          )}`;
+          const owRes = await fetch(owUrl);
+          if (owRes.ok) {
+            const owData = (await owRes.json()) as {
+              name?: string;
+              main?: { temp?: number; humidity?: number };
+              weather?: Array<{ description?: string }>;
+            };
+            if (typeof owData.main?.temp === "number") {
+              temperatureC = Math.round(owData.main.temp);
+              humidityPct = Math.round(owData.main?.humidity ?? 60);
+              const desc = owData.weather?.[0]?.description || "";
+              weatherSummary = desc
+                ? desc.charAt(0).toUpperCase() + desc.slice(1)
+                : "Clear conditions";
+              if (hasCoords && owData.name && place.name === "Current GPS Location") {
+                place.name = owData.name;
+              }
+              source = "openweather";
+            }
+          }
+        } catch {
+          // Fall back to Open-Meteo seamlessly
+        }
       }
 
-      const forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,relative_humidity_2m,precipitation,weather_code&daily=precipitation_sum&past_days=14&forecast_days=7&timezone=auto`;
-      const wxRes = await fetch(forecastUrl);
-      if (!wxRes.ok) {
-        throw new Error(`Weather forecast service responded with ${wxRes.status}`);
+      // Open-Meteo for 30-day rainfall estimate & full weather fallback
+      let rainfallMm = 75;
+      try {
+        const forecastUrl = `https://api.open-meteo.com/v1/forecast?latitude=${place.latitude}&longitude=${place.longitude}&current=temperature_2m,relative_humidity_2m,precipitation,weather_code&daily=precipitation_sum&past_days=14&forecast_days=7&timezone=auto`;
+        const wxRes = await fetch(forecastUrl);
+        if (wxRes.ok) {
+          const wxData = (await wxRes.json()) as {
+            current?: {
+              temperature_2m?: number;
+              relative_humidity_2m?: number;
+              weather_code?: number;
+            };
+            daily?: {
+              precipitation_sum?: number[];
+            };
+          };
+          const precipSums = Array.isArray(wxData.daily?.precipitation_sum)
+            ? wxData.daily.precipitation_sum
+            : [];
+          rainfallMm = estimateMonthlyRainfallMm(
+            precipSums,
+            precipSums.length || 21
+          );
+          if (temperatureC === null) {
+            temperatureC = Math.round(wxData.current?.temperature_2m ?? 25);
+            humidityPct = Math.round(wxData.current?.relative_humidity_2m ?? 60);
+            weatherSummary = describeWeatherCode(
+              wxData.current?.weather_code ?? 0
+            );
+            source = "open-meteo";
+          }
+        }
+      } catch {
+        if (temperatureC === null) {
+          throw new Error("Both weather providers failed.");
+        }
       }
 
-      const wxData = (await wxRes.json()) as {
-        current?: {
-          temperature_2m?: number;
-          relative_humidity_2m?: number;
-          precipitation?: number;
-          weather_code?: number;
-        };
-        daily?: {
-          precipitation_sum?: number[];
-        };
-      };
+      if (temperatureC === null) {
+        throw new Error("No weather reading available.");
+      }
 
-      const temperatureC = Math.round(wxData.current?.temperature_2m ?? 25);
-      const humidityPct = Math.round(wxData.current?.relative_humidity_2m ?? 60);
-      const precipSums = Array.isArray(wxData.daily?.precipitation_sum)
-        ? wxData.daily.precipitation_sum
-        : [];
-      const rainfallMm = estimateMonthlyRainfallMm(
-        precipSums,
-        precipSums.length || 21
-      );
-      const weatherSummary = describeWeatherCode(
-        wxData.current?.weather_code ?? 0
-      );
       const regionLabel = place.admin1 || place.country || "";
       const soilDefaults = inferRegionalSoilDefaults(regionLabel);
 
@@ -878,15 +1236,213 @@ async function startServer() {
         latitude: place.latitude,
         longitude: place.longitude,
         temperatureC,
-        humidityPct,
+        humidityPct: humidityPct ?? 60,
         rainfallMm,
-        weatherSummary,
+        weatherSummary: weatherSummary || "Seasonal conditions",
         soilDefaults,
+        source,
       });
     } catch (error) {
       console.error("Weather fetch error:", error);
       res.status(502).json({
         error: "Unable to fetch live weather for that location right now. Please try again.",
+      });
+    }
+  });
+
+  app.post("/api/crop-advisor/predict", requireAuth, limitAi, async (req, res) => {
+    try {
+      const body = req.body as {
+        locationName?: unknown;
+        admin1?: unknown;
+        temperatureC?: unknown;
+        humidityPct?: unknown;
+        rainfallMm?: unknown;
+        weatherSummary?: unknown;
+        soilType?: unknown;
+        nitrogen?: unknown;
+        phosphorus?: unknown;
+        potassium?: unknown;
+        ph?: unknown;
+      };
+
+      const locationName =
+        typeof body?.locationName === "string" && body.locationName.trim()
+          ? stripHtmlAngleBrackets(body.locationName, 80)
+          : "Your Region";
+      const admin1 =
+        typeof body?.admin1 === "string"
+          ? stripHtmlAngleBrackets(body.admin1, 80)
+          : "";
+      const temperatureC = Number.isFinite(Number(body?.temperatureC))
+        ? Number(body.temperatureC)
+        : 25;
+      const humidityPct = Number.isFinite(Number(body?.humidityPct))
+        ? Number(body.humidityPct)
+        : 60;
+      const rainfallMm = Number.isFinite(Number(body?.rainfallMm))
+        ? Number(body.rainfallMm)
+        : 80;
+      const weatherSummary =
+        typeof body?.weatherSummary === "string"
+          ? stripHtmlAngleBrackets(body.weatherSummary, 80)
+          : "Seasonal conditions";
+
+      const validSoils: SoilTypeOption[] = [
+        "Alluvial",
+        "Black Cotton",
+        "Red Loam",
+        "Sandy Loam",
+        "Clay Loam",
+      ];
+      const soilType: SoilTypeOption = validSoils.includes(
+        body?.soilType as SoilTypeOption
+      )
+        ? (body.soilType as SoilTypeOption)
+        : "Alluvial";
+      const nitrogen = Number.isFinite(Number(body?.nitrogen))
+        ? Math.max(0, Math.min(300, Number(body.nitrogen)))
+        : 85;
+      const phosphorus = Number.isFinite(Number(body?.phosphorus))
+        ? Math.max(0, Math.min(250, Number(body.phosphorus)))
+        : 48;
+      const potassium = Number.isFinite(Number(body?.potassium))
+        ? Math.max(0, Math.min(250, Number(body.potassium)))
+        : 40;
+      const ph = Number.isFinite(Number(body?.ph))
+        ? Math.max(3.5, Math.min(10, Number(body.ph)))
+        : 6.8;
+
+      const baseline = recommendCrops({
+        soilType,
+        nitrogen,
+        phosphorus,
+        potassium,
+        temperatureC,
+        humidityPct,
+        rainfallMm,
+        ph,
+      });
+
+      const fallbackRecommendations = [
+        baseline.primary,
+        ...baseline.alternatives,
+      ].map((item) => ({
+        name: item.crop.name,
+        season: item.crop.season,
+        suitabilityScore: item.matchScore,
+        reason: `${item.crop.waterNote}. Matches ${soilType} soil (pH ${ph.toFixed(1)}) and ${temperatureC}°C local weather.`,
+        sowingWindow: item.crop.season,
+        careTip: item.crop.sowingTip,
+      }));
+
+      const ai = getGeminiClient();
+      if (!ai) {
+        res.json({
+          source: "deterministic",
+          recommendations: fallbackRecommendations,
+          disclaimer: baseline.disclaimer,
+        });
+        return;
+      }
+
+      try {
+        const prompt = `You are an expert Indian agronomist. Recommend the top 4 most suitable crops for:
+Location: ${locationName}${admin1 ? `, ${admin1}` : ""}, India
+Live Weather: ${temperatureC}°C, ${humidityPct}% humidity, ${rainfallMm}mm estimated 30-day rainfall (${weatherSummary})
+Soil: ${soilType}, N=${nitrogen} kg/ha, P=${phosphorus} kg/ha, K=${potassium} kg/ha, pH=${ph.toFixed(1)}
+
+Return valid JSON only with this exact shape:
+{
+  "recommendations": [
+    {
+      "name": "Crop Name",
+      "season": "Kharif / Rabi / Zaid",
+      "suitabilityScore": 92,
+      "reason": "Concise 1-2 sentence explanation referencing local weather and soil.",
+      "sowingWindow": "e.g. Oct - Nov",
+      "careTip": "Practical fertilizer/irrigation tip."
+    }
+  ],
+  "disclaimer": "Short 1-sentence advisory note."
+}`;
+
+        const aiResp = await ai.models.generateContent({
+          model: "gemini-2.5-flash",
+          contents: prompt,
+          config: {
+            responseMimeType: "application/json",
+            maxOutputTokens: 700,
+            temperature: 0.3,
+          },
+        });
+
+        const rawJson = (aiResp.text || "").trim();
+        const parsed = JSON.parse(rawJson) as {
+          recommendations?: Array<{
+            name?: unknown;
+            season?: unknown;
+            suitabilityScore?: unknown;
+            reason?: unknown;
+            sowingWindow?: unknown;
+            careTip?: unknown;
+          }>;
+          disclaimer?: unknown;
+        };
+
+        const cleaned = Array.isArray(parsed?.recommendations)
+          ? parsed.recommendations
+              .slice(0, 4)
+              .filter((r) => typeof r?.name === "string" && r.name.trim())
+              .map((r) => ({
+                name: stripHtmlAngleBrackets(String(r.name), 80),
+                season: stripHtmlAngleBrackets(
+                  String(r.season || "Seasonal"),
+                  40
+                ),
+                suitabilityScore: Math.max(
+                  40,
+                  Math.min(99, Math.round(Number(r.suitabilityScore) || 80))
+                ),
+                reason: stripHtmlAngleBrackets(
+                  String(r.reason || "Well-suited to local soil and weather."),
+                  240
+                ),
+                sowingWindow: stripHtmlAngleBrackets(
+                  String(r.sowingWindow || "Current seasonal window"),
+                  60
+                ),
+                careTip: stripHtmlAngleBrackets(
+                  String(r.careTip || "Verify soil moisture before sowing."),
+                  220
+                ),
+              }))
+          : [];
+
+        if (cleaned.length >= 2) {
+          res.json({
+            source: "gemini",
+            recommendations: cleaned,
+            disclaimer:
+              typeof parsed.disclaimer === "string" && parsed.disclaimer.trim()
+                ? stripHtmlAngleBrackets(parsed.disclaimer, 240)
+                : baseline.disclaimer,
+          });
+          return;
+        }
+      } catch (aiErr) {
+        console.warn("[crop-advisor/predict] Gemini fallback triggered:", aiErr);
+      }
+
+      res.json({
+        source: "deterministic",
+        recommendations: fallbackRecommendations,
+        disclaimer: baseline.disclaimer,
+      });
+    } catch (error) {
+      console.error("Crop predict error:", error);
+      res.status(500).json({
+        error: "Unable to generate crop predictions right now.",
       });
     }
   });
@@ -1409,7 +1965,6 @@ async function startServer() {
       res: express.Response,
       _next: express.NextFunction
     ) => {
-      console.error("Unhandled internal server error:", err);
       if (res.headersSent) return;
 
       const isPayloadTooLarge =
@@ -1431,6 +1986,8 @@ async function startServer() {
         });
         return;
       }
+
+      console.error("Unhandled internal server error:", err);
 
       const status =
         typeof (err as { status?: number })?.status === "number" &&
