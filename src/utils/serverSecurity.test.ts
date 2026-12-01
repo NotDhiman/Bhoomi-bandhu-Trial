@@ -5,8 +5,10 @@ import {
   extractBearerToken,
   formatSafeErrorMessage,
   isAllowedOrigin,
+  isSelfRegistrableRole,
   resolveRateLimitKey,
   sanitizePortalUrl,
+  sanitizeProfileUpdateBody,
   signServerSessionToken,
   stripEmailHeaderInjection,
   validateChatPayload,
@@ -15,6 +17,7 @@ import {
   verifyFirebaseIdToken,
   verifyServerSessionToken,
 } from "./serverSecurity";
+import { sanitizeDatabaseUrl } from "./db";
 
 test("signServerSessionToken and verifyServerSessionToken validate authentic tokens and reject tampering", () => {
   const secret = "test-secret-key-at-least-32-bytes-long";
@@ -269,4 +272,50 @@ test("SlidingWindowRateLimiter enforces request limits and resets after window",
 
   // Window slides past 1100ms
   assert.equal(limiter.check("ip-1", 1150).allowed, true);
+});
+
+test("isSelfRegistrableRole permits only farmer and warehouse_owner", () => {
+  assert.equal(isSelfRegistrableRole("farmer"), true);
+  assert.equal(isSelfRegistrableRole("warehouse_owner"), true);
+  assert.equal(isSelfRegistrableRole("admin"), false);
+  assert.equal(isSelfRegistrableRole("support"), false);
+  assert.equal(isSelfRegistrableRole("support_staff"), false);
+  assert.equal(isSelfRegistrableRole("psychiatrist"), false);
+});
+
+test("sanitizeProfileUpdateBody whitelists editable fields and strips protected fields", () => {
+  const result = sanitizeProfileUpdateBody({
+    id: 999,
+    uid: "pg_999",
+    email: "attacker@evil.test",
+    role: "admin",
+    password_hash: "hacked",
+    name: "  Ramesh Kumar  ",
+    phone: " +91 9876543210 ",
+    state: "Punjab",
+    district: "Ludhiana",
+    landSizeAcres: 5.5,
+    primaryCrops: ["Wheat", "Rice"],
+    notificationsEnabled: false,
+  }) as Record<string, unknown>;
+
+  assert.equal(result.id, undefined);
+  assert.equal(result.uid, undefined);
+  assert.equal(result.email, undefined);
+  assert.equal(result.role, undefined);
+  assert.equal(result.password_hash, undefined);
+  assert.equal(result.name, "Ramesh Kumar");
+  assert.equal(result.state, "Punjab");
+  assert.equal(result.district, "Ludhiana");
+  assert.equal(result.landSizeAcres, 5.5);
+  assert.deepEqual(result.primaryCrops, ["Wheat", "Rice"]);
+  assert.equal(result.notificationsEnabled, false);
+});
+
+test("sanitizeDatabaseUrl strips channel_binding while preserving sslmode", () => {
+  const cleaned = sanitizeDatabaseUrl(
+    "postgresql://user:pass@ep-test.neon.tech/neondb?sslmode=require&channel_binding=require"
+  );
+  assert.equal(cleaned.includes("channel_binding"), false);
+  assert.equal(cleaned.includes("sslmode=require"), true);
 });

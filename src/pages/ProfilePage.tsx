@@ -85,6 +85,7 @@ export function ProfilePage() {
   const [notifEnabled, setNotifEnabled] = useState(true);
   const [saving, setSaving] = useState(false);
   const [savedNotice, setSavedNotice] = useState("");
+  const [saveError, setSaveError] = useState("");
 
   // Psychiatrist Availability & Consultation Settings state
   const [availableForConsult, setAvailableForConsult] = useState(true);
@@ -147,7 +148,7 @@ export function ProfilePage() {
     );
   }, [isPsychiatrist, myDoctorProfile, profile]);
 
-  if (!user) {
+  if (!profile && !user) {
     return (
       <div className="max-w-lg mx-auto bg-white rounded-2xl border border-[#2D6A4F]/15 p-8 text-center space-y-4">
         <div className="w-16 h-16 rounded-full bg-[#EAF4EE] text-[#2D6A4F] flex items-center justify-center mx-auto">
@@ -174,6 +175,7 @@ export function ProfilePage() {
     e.preventDefault();
     setSaving(true);
     setSavedNotice("");
+    setSaveError("");
     try {
       await updateUserProfile({
         name: name.trim() || profile?.name || "User",
@@ -199,6 +201,10 @@ export function ProfilePage() {
       });
       setEditing(false);
       setSavedNotice("Profile details updated safely.");
+    } catch (err) {
+      setSaveError(
+        err instanceof Error ? err.message : "Unable to save profile."
+      );
     } finally {
       setSaving(false);
     }
@@ -266,19 +272,19 @@ export function ProfilePage() {
       <div className="bg-white rounded-2xl border border-[#2D6A4F]/15 p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div className="flex items-center gap-4">
           <div className="w-16 h-16 rounded-full bg-[#EAF4EE] text-[#2D6A4F] flex items-center justify-center font-display font-bold text-2xl shrink-0">
-            {(profile?.name || user.email || "F").charAt(0).toUpperCase()}
+            {(profile?.name || user?.email || "F").charAt(0).toUpperCase()}
           </div>
           <div>
             <p className="text-xs font-semibold text-[#2D6A4F]">
               {roleLabel} ·{" "}
-              {user.emailVerified
+              {user?.emailVerified
                 ? "Verified Account"
                 : "Email Verification Pending"}
             </p>
             <h1 className="text-xl md:text-2xl font-display font-bold text-[#1B2A20]">
-              {profile?.name || user.displayName || "User"}
+              {profile?.name || user?.displayName || "User"}
             </h1>
-            <p className="text-xs text-[#4A5A4F]">{user.email}</p>
+            <p className="text-xs text-[#4A5A4F]">{profile?.email || user?.email}</p>
           </div>
         </div>
 
@@ -301,6 +307,15 @@ export function ProfilePage() {
           </button>
         </div>
       </div>
+
+      {saveError && (
+        <div
+          role="alert"
+          className="p-4 rounded-xl bg-red-50 border border-red-200 text-red-800 text-sm"
+        >
+          {saveError}
+        </div>
+      )}
 
       {savedNotice && (
         <div

@@ -287,6 +287,20 @@ export function AiChatPage() {
 
   const speechLocale = SPEECH_LOCALE_MAP[currentLanguage.code] || "en-IN";
 
+  const getSpeechErrorMessage = (code?: string): string | null => {
+    if (!code || code === "no-speech" || code === "aborted") return null;
+    if (code === "not-allowed" || code === "NotAllowedError" || code === "PermissionDeniedError") {
+      return "Microphone blocked in browser/site settings. Open in Chrome and allow mic access.";
+    }
+    if (code === "audio-capture" || code === "NotFoundError" || code === "DevicesNotFoundError") {
+      return "No microphone found on this device.";
+    }
+    if (code === "network" || code === "service-not-allowed") {
+      return "Speech recognition service unavailable in this browser.";
+    }
+    return "Could not capture voice clearly. Please try again.";
+  };
+
   const toggleVoiceInput = () => {
     setError("");
     if (isListening) {
@@ -320,11 +334,8 @@ export function AiChatPage() {
 
       recognition.onerror = (event) => {
         setIsListening(false);
-        if (event.error === "not-allowed") {
-          setError("Microphone permission denied. Please allow mic access to speak.");
-        } else if (event.error && event.error !== "no-speech" && event.error !== "aborted") {
-          setError("Could not capture voice clearly. Please try again.");
-        }
+        const msg = getSpeechErrorMessage(event.error);
+        if (msg) setError(msg);
       };
 
       recognition.onend = () => {
@@ -334,9 +345,13 @@ export function AiChatPage() {
       recognitionRef.current = recognition;
       setIsListening(true);
       recognition.start();
-    } catch {
+    } catch (err) {
       setIsListening(false);
-      setError("Unable to start voice recognition right now.");
+      const errName = err instanceof Error ? err.name : undefined;
+      setError(
+        getSpeechErrorMessage(errName) ||
+          "Unable to start voice recognition right now."
+      );
     }
   };
 
@@ -384,7 +399,7 @@ export function AiChatPage() {
               {t("chat.title")}
             </h1>
             <p className="text-xs text-[#4A5A4F]">
-              {t("chat.subtitle")} Â· {currentLanguage.nativeName}
+              {t("chat.subtitle")} · {currentLanguage.nativeName}
             </p>
           </div>
         </div>

@@ -390,7 +390,7 @@ export function Layout({ children }: { children: ReactNode }) {
                 className="hidden sm:inline-flex min-h-[40px] px-4 py-2 rounded-xl bg-[#EAF4EE] text-[#2D6A4F] hover:bg-[#DDECE3] text-sm font-semibold items-center gap-2 transition-colors whitespace-nowrap shrink-0"
               >
                 <User className="w-4 h-4" />
-                <span>{profile?.name?.split(" ")[0] || t("nav.profile")}</span>
+                <span>{profile?.name || t("nav.profile")}</span>
               </Link>
             ) : (
               <Link

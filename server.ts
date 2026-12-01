@@ -23,16 +23,31 @@ import {
   extractBearerToken,
   formatSafeErrorMessage,
   isAllowedOrigin,
+  isSelfRegistrableRole,
   resolveRateLimitKey,
   sanitizePortalUrl,
+  sanitizeProfileUpdateBody,
   signServerSessionToken,
   stripEmailHeaderInjection,
   validateChatPayload,
   validateWeatherLocation,
   verifyAuthToken,
+  verifyFirebaseIdToken,
   verifyServerSessionToken,
   type ServerAuthUser,
 } from "./src/utils/serverSecurity.ts";
+import {
+  createDbUser,
+  findUserByEmail,
+  hashPassword,
+  initDatabase,
+  recordAuditLog,
+  toPublicDbAccount,
+  updateDbUserPassword,
+  updateDbUserProfileByAuth,
+  upsertGoogleDbUser,
+  verifyPassword,
+} from "./src/utils/db.ts";
 import {
   filterGovWarehouseRecords,
   normalizeOgdWarehouseRecords,
@@ -43,7 +58,7 @@ dotenv.config();
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
-const PORT = Number(process.env.PORT) || 3000;
+const PORT = Number(process.env.PORT) || 8080;
 const SESSION_SECRET =
   process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex");
 
@@ -147,6 +162,9 @@ async function verifyAdminBearerToken(
 }
 
 async function startServer() {
+  await initDatabase().catch((err) => {
+    console.error("[db] Startup initialization error:", err);
+  });
   const app = express();
   const isProd = process.env.NODE_ENV === "production";
 
@@ -157,7 +175,7 @@ async function startServer() {
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader(
       "Permissions-Policy",
-      "camera=(), microphone=(), geolocation=()"
+      "camera=(), microphone=(self), geolocation=()"
     );
     res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
     res.setHeader(
@@ -303,366 +321,473 @@ async function startServer() {
     res.json({ ok: true, service: "bhoomibandhu-api" });
   });
 
-  const AUTH_STORE_FILE = "/tmp/bhoomibandhu-accounts.json";
-
-  interface ServerAccountRecord {
-    id: string;
-    role: "farmer" | "warehouse_owner" | "psychiatrist" | "support_staff";
-    name: string;
-    email: string;
-    state: string;
-    district: string;
-    phone: string;
-    landSizeAcres: number;
-    primaryCrops: string[];
-    specialization?: string;
-    qualification?: string;
-    department?: string;
-    mustChangePassword: boolean;
-    salt: string;
-    passwordHash: string;
-    createdAtIso: string;
-  }
-
-  function loadServerAccounts(): ServerAccountRecord[] {
-    try {
-      if (!fs.existsSync(AUTH_STORE_FILE)) return [];
-      const raw = fs.readFileSync(AUTH_STORE_FILE, "utf-8");
-      const parsed = JSON.parse(raw) as unknown;
-      return Array.isArray(parsed) ? (parsed as ServerAccountRecord[]) : [];
-    } catch {
-      return [];
-    }
-  }
-
-  function saveServerAccounts(accounts: ServerAccountRecord[]) {
-    try {
-      fs.writeFileSync(AUTH_STORE_FILE, JSON.stringify(accounts, null, 2));
-    } catch {
-      // Ignore write failures in read-only edge cases; in-memory/localStorage still persists
-    }
-  }
-
-  let serverAccountsCache: ServerAccountRecord[] = loadServerAccounts();
-
-  function hashServerPassword(password: string, salt: string): string {
-    return crypto.scryptSync(password, salt, 64).toString("hex");
-  }
-
-  function verifyServerPassword(
-    password: string,
-    salt: string,
-    expectedHex: string
-  ): boolean {
-    const computed = hashServerPassword(password, salt);
-    const a = Buffer.from(computed, "hex");
-    const b = Buffer.from(expectedHex, "hex");
-    if (a.length !== b.length) return false;
-    return crypto.timingSafeEqual(a, b);
-  }
-
-  function toPublicServerAccount(acc: ServerAccountRecord) {
-    const badge =
-      acc.role === "warehouse_owner"
-        ? "Warehouse"
-        : acc.role === "psychiatrist"
-        ? "Doctor"
-        : acc.role === "support_staff"
-        ? "Support Staff"
-        : "Farmer";
-    return {
-      id: acc.id,
-      role: acc.role,
-      label:
-        acc.role === "support_staff"
-          ? "Support Employee"
-          : `${badge} Account`,
-      badge,
-      name: acc.name,
-      email: acc.email,
-      state: acc.state,
-      district: acc.district,
-      phone: acc.phone,
-      landSizeAcres: acc.landSizeAcres,
-      primaryCrops: acc.primaryCrops,
-      specialization: acc.specialization,
-      qualification: acc.qualification,
-      department: acc.department,
-      mustChangePassword: acc.mustChangePassword,
-      summary: "Registered BhoomiBandhu account.",
-    };
-  }
-
   app.post("/api/auth/register", limitAuth, async (req, res) => {
-    const body = req.body as {
-      id?: unknown;
-      name?: unknown;
-      email?: unknown;
-      password?: unknown;
-      role?: unknown;
-      state?: unknown;
-      district?: unknown;
-      specialization?: unknown;
-      qualification?: unknown;
-      department?: unknown;
-      mustChangePassword?: unknown;
-    };
+    try {
+      const body = req.body as {
+        name?: unknown;
+        email?: unknown;
+        password?: unknown;
+        role?: unknown;
+        state?: unknown;
+        district?: unknown;
+        specialization?: unknown;
+        qualification?: unknown;
+        department?: unknown;
+        mustChangePassword?: unknown;
+      };
 
-    const name = typeof body?.name === "string" ? body.name.trim().slice(0, 100) : "";
-    const email =
-      typeof body?.email === "string"
-        ? body.email.trim().toLowerCase().slice(0, 160)
-        : "";
-    const password = typeof body?.password === "string" ? body.password : "";
-    const rawRole = typeof body?.role === "string" ? body.role : "farmer";
+      const name = typeof body?.name === "string" ? body.name.trim().slice(0, 100) : "";
+      const email =
+        typeof body?.email === "string"
+          ? body.email.trim().toLowerCase().slice(0, 160)
+          : "";
+      const password = typeof body?.password === "string" ? body.password : "";
+      const rawRole =
+        typeof body?.role === "string" ? body.role.trim().toLowerCase() : "farmer";
 
-    if (rawRole === "support_staff") {
-      const adminCheck = await verifyAdminBearerToken(
-        req.headers.authorization
-      );
-      if (!adminCheck.ok) {
+      let role: "farmer" | "warehouse_owner" | "support_staff" = "farmer";
+      if (rawRole === "support_staff") {
+        const adminCheck = await verifyAdminBearerToken(
+          req.headers.authorization
+        );
+        if (!adminCheck.ok) {
+          await recordAuditLog({
+            email,
+            eventType: "role_rejected",
+            ipAddress: req.ip,
+            details: `Rejected self-registration for role: ${rawRole}`,
+          });
+          res.status(403).json({
+            error:
+              "Self-registration is not allowed for support roles. Administrator authorization is required.",
+          });
+          return;
+        }
+        role = "support_staff";
+      } else if (
+        rawRole === "admin" ||
+        rawRole === "support" ||
+        rawRole === "psychiatrist"
+      ) {
+        await recordAuditLog({
+          email,
+          eventType: "role_rejected",
+          ipAddress: req.ip,
+          details: `Rejected self-registration for role: ${rawRole}`,
+        });
         res.status(403).json({
           error:
-            "Administrator authorization is required to provision support employee accounts.",
+            "Self-registration is only permitted for Farmer and Warehouse Owner accounts.",
+        });
+        return;
+      } else if (isSelfRegistrableRole(rawRole)) {
+        role = rawRole;
+      } else {
+        res.status(403).json({
+          error:
+            "Self-registration is only permitted for Farmer and Warehouse Owner accounts.",
         });
         return;
       }
-    }
 
-    const role: ServerAccountRecord["role"] =
-      rawRole === "warehouse_owner" ||
-      rawRole === "psychiatrist" ||
-      rawRole === "support_staff"
-        ? rawRole
-        : "farmer";
+      if (!name || !email.includes("@") || password.length < 6 || password.length > 128) {
+        res.status(400).json({
+          error: "Valid name, email, and a password between 6 and 128 characters are required.",
+        });
+        return;
+      }
 
-    if (!name || !email.includes("@") || password.length < 6 || password.length > 128) {
-      res.status(400).json({
-        error: "Valid name, email, and a password between 6 and 128 characters are required.",
+      if (email === ADMIN_BOOTSTRAP_EMAIL) {
+        res.status(403).json({
+          error:
+            "This administrator email is reserved. Please sign in with Google.",
+        });
+        return;
+      }
+
+      const existing = await findUserByEmail(email);
+      if (existing) {
+        res.status(409).json({
+          error: "An account with this email already exists. Please log in instead.",
+        });
+        return;
+      }
+
+      const passwordHash = await hashPassword(password);
+      const state =
+        typeof body?.state === "string" ? body.state.trim().slice(0, 80) : "";
+      const district =
+        typeof body?.district === "string"
+          ? body.district.trim().slice(0, 80)
+          : "";
+      const location = [district, state].filter(Boolean).join(", ") || null;
+
+      const dbRow = await createDbUser({
+        email,
+        passwordHash,
+        name,
+        role,
+        state: state || null,
+        district: district || null,
+        location,
+        landSize: role === "farmer" ? "2.5" : "0",
+        crops: role === "farmer" ? "Wheat" : "",
+        phone: "",
       });
-      return;
-    }
 
-    if (email === ADMIN_BOOTSTRAP_EMAIL) {
-      res.status(403).json({
-        error:
-          "This administrator email is reserved. Please sign in with Google.",
+      const account = {
+        ...toPublicDbAccount(dbRow),
+        department:
+          typeof body?.department === "string" && body.department.trim()
+            ? body.department.trim().slice(0, 80)
+            : undefined,
+        mustChangePassword: Boolean(body?.mustChangePassword),
+      };
+
+      const sessionToken = signServerSessionToken(
+        { uid: account.id, email: dbRow.email, role: account.role },
+        SESSION_SECRET
+      );
+
+      await recordAuditLog({
+        userId: dbRow.id,
+        email: dbRow.email,
+        eventType: "register",
+        ipAddress: req.ip,
+        details: `Registered role=${role}`,
       });
-      return;
-    }
 
-    const exists = serverAccountsCache.some((a) => a.email === email);
-    if (exists) {
-      res.status(409).json({
-        error: "An account with this email already exists. Please log in instead.",
+      res.status(201).json({
+        ok: true,
+        account,
+        sessionToken,
       });
-      return;
-    }
-
-    const salt = crypto.randomBytes(16).toString("hex");
-    const passwordHash = hashServerPassword(password, salt);
-    const state =
-      typeof body?.state === "string" ? body.state.trim().slice(0, 80) : "";
-    const district =
-      typeof body?.district === "string"
-        ? body.district.trim().slice(0, 80)
-        : "";
-
-    const safeId =
-      typeof body?.id === "string" && /^[a-zA-Z0-9_-]{3,128}$/.test(body.id)
-        ? body.id
-        : `app_${role}_${Date.now()}`;
-
-    const record: ServerAccountRecord = {
-      id: safeId,
-      role,
-      name,
-      email,
-      state,
-      district,
-      phone: "",
-      landSizeAcres: role === "farmer" ? 2.5 : 0,
-      primaryCrops: role === "farmer" ? ["Wheat"] : [],
-      specialization:
-        typeof body?.specialization === "string" && body.specialization.trim()
-          ? body.specialization.trim().slice(0, 100)
-          : role === "psychiatrist"
-          ? "Rural Stress & Farmer Well-Being"
-          : undefined,
-      qualification:
-        typeof body?.qualification === "string" && body.qualification.trim()
-          ? body.qualification.trim().slice(0, 100)
-          : role === "psychiatrist"
-          ? "MD Psychiatry"
-          : undefined,
-      department:
-        typeof body?.department === "string" && body.department.trim()
-          ? body.department.trim().slice(0, 80)
-          : undefined,
-      mustChangePassword: Boolean(body?.mustChangePassword),
-      salt,
-      passwordHash,
-      createdAtIso: new Date().toISOString(),
-    };
-
-    serverAccountsCache = [record, ...serverAccountsCache];
-    saveServerAccounts(serverAccountsCache);
-
-    const sessionToken = signServerSessionToken(
-      { uid: record.id, email: record.email, role: record.role },
-      SESSION_SECRET
-    );
-
-    res.status(201).json({
-      ok: true,
-      account: toPublicServerAccount(record),
-      sessionToken,
-    });
-  });
-
-  app.post("/api/auth/login", limitAuth, (req, res) => {
-    const body = req.body as { email?: unknown; password?: unknown };
-    const email =
-      typeof body?.email === "string"
-        ? body.email.trim().toLowerCase().slice(0, 160)
-        : "";
-    const password = typeof body?.password === "string" ? body.password : "";
-
-    if (!email || !password || password.length > 128) {
-      res.status(400).json({ error: "Email and password are required." });
-      return;
-    }
-
-    const found = serverAccountsCache.find((a) => a.email === email);
-    if (!found) {
-      res.status(404).json({ error: "ACCOUNT_NOT_FOUND" });
-      return;
-    }
-
-    if (!verifyServerPassword(password, found.salt, found.passwordHash)) {
-      res.status(401).json({
-        error:
-          "Incorrect email or password. Please check your credentials and try again.",
-      });
-      return;
-    }
-
-    const sessionToken = signServerSessionToken(
-      { uid: found.id, email: found.email, role: found.role },
-      SESSION_SECRET
-    );
-
-    res.json({
-      ok: true,
-      account: toPublicServerAccount(found),
-      sessionToken,
-    });
-  });
-
-  app.post("/api/auth/change-password", limitAuth, (req, res) => {
-    const body = req.body as {
-      email?: unknown;
-      currentPassword?: unknown;
-      newPassword?: unknown;
-    };
-    const email =
-      typeof body?.email === "string"
-        ? body.email.trim().toLowerCase().slice(0, 160)
-        : "";
-    const currentPassword =
-      typeof body?.currentPassword === "string" ? body.currentPassword : "";
-    const newPassword =
-      typeof body?.newPassword === "string" ? body.newPassword : "";
-
-    if (!email || newPassword.length < 6 || newPassword.length > 128) {
-      res.status(400).json({
-        error: "Valid email and new password (6-128 characters) are required.",
-      });
-      return;
-    }
-
-    const authHeader = req.headers.authorization;
-    const bearerToken =
-      authHeader && authHeader.startsWith("Bearer ")
-        ? authHeader.slice(7).trim()
-        : "";
-    const tokenPayload = bearerToken
-      ? verifyServerSessionToken(bearerToken, SESSION_SECRET)
-      : null;
-    const hasMatchingToken = Boolean(
-      tokenPayload && tokenPayload.email === email
-    );
-
-    if (!hasMatchingToken && !currentPassword) {
-      res.status(401).json({
-        error:
-          "Authentication or your current password is required to change your password.",
-      });
-      return;
-    }
-
-    const idx = serverAccountsCache.findIndex((a) => a.email === email);
-    if (idx === -1) {
-      res.status(hasMatchingToken ? 404 : 401).json({
-        error: hasMatchingToken
-          ? "ACCOUNT_NOT_FOUND"
-          : "Invalid credentials or session.",
-      });
-      return;
-    }
-
-    if (!hasMatchingToken) {
-      const target = serverAccountsCache[idx];
+    } catch (error) {
+      console.error("Register error:", error);
+      const pgCode = (error as { code?: string })?.code;
+      if (pgCode === "23505") {
+        res.status(409).json({
+          error: "An account with this email already exists. Please log in instead.",
+        });
+        return;
+      }
       if (
-        !verifyServerPassword(currentPassword, target.salt, target.passwordHash)
+        error instanceof Error &&
+        error.message.includes("Database connection is not configured")
       ) {
-        res.status(401).json({
-          error: "Current password verification failed.",
+        res.status(503).json({
+          error: "Database connection is not configured on the server.",
         });
         return;
       }
+      res.status(500).json({
+        error: "Registration failed due to a temporary database issue. Please try again.",
+      });
     }
-
-    const salt = crypto.randomBytes(16).toString("hex");
-    const passwordHash = hashServerPassword(newPassword, salt);
-    serverAccountsCache[idx] = {
-      ...serverAccountsCache[idx],
-      salt,
-      passwordHash,
-      mustChangePassword: false,
-    };
-    saveServerAccounts(serverAccountsCache);
-
-    const updated = serverAccountsCache[idx];
-    const sessionToken = signServerSessionToken(
-      { uid: updated.id, email: updated.email, role: updated.role },
-      SESSION_SECRET
-    );
-
-    res.json({
-      ok: true,
-      account: toPublicServerAccount(updated),
-      sessionToken,
-    });
   });
 
-  app.post("/api/auth/reset-password", limitAuth, (req, res) => {
-    const body = req.body as { email?: unknown };
-    const email =
-      typeof body?.email === "string"
-        ? body.email.trim().toLowerCase().slice(0, 160)
-        : "";
+  app.post("/api/auth/login", limitAuth, async (req, res) => {
+    try {
+      const body = req.body as { email?: unknown; password?: unknown };
+      const email =
+        typeof body?.email === "string"
+          ? body.email.trim().toLowerCase().slice(0, 160)
+          : "";
+      const password = typeof body?.password === "string" ? body.password : "";
 
-    if (!email || !email.includes("@")) {
-      res.status(400).json({ error: "Please enter a valid email address." });
-      return;
+      if (!email || !password || password.length > 128) {
+        res.status(400).json({ error: "Email and password are required." });
+        return;
+      }
+
+      const found = await findUserByEmail(email);
+      if (!found) {
+        res.status(404).json({ error: "ACCOUNT_NOT_FOUND" });
+        return;
+      }
+
+      if (found.password_hash === "GOOGLE_OAUTH_USER") {
+        res.status(401).json({
+          error: "This account uses Google Sign-In. Please continue with Google.",
+        });
+        return;
+      }
+
+      const validPassword = await verifyPassword(password, found.password_hash);
+      if (!validPassword) {
+        await recordAuditLog({
+          userId: found.id,
+          email: found.email,
+          eventType: "login_failed",
+          ipAddress: req.ip,
+          details: "Invalid password",
+        });
+        res.status(401).json({
+          error:
+            "Incorrect email or password. Please check your credentials and try again.",
+        });
+        return;
+      }
+
+      const account = toPublicDbAccount(found);
+      const sessionToken = signServerSessionToken(
+        { uid: account.id, email: found.email, role: account.role },
+        SESSION_SECRET
+      );
+
+      await recordAuditLog({
+        userId: found.id,
+        email: found.email,
+        eventType: "login",
+        ipAddress: req.ip,
+        details: "Password login",
+      });
+
+      res.json({
+        ok: true,
+        account,
+        sessionToken,
+      });
+    } catch (error) {
+      console.error("Login error:", error);
+      res.status(500).json({ error: "Unable to sign in right now." });
     }
+  });
 
-    res.json({
-      ok: true,
-      message:
-        "If an account exists for that email, password recovery instructions have been sent.",
-    });
+  app.post("/api/auth/change-password", limitAuth, async (req, res) => {
+    try {
+      const body = req.body as {
+        email?: unknown;
+        currentPassword?: unknown;
+        newPassword?: unknown;
+      };
+      const email =
+        typeof body?.email === "string"
+          ? body.email.trim().toLowerCase().slice(0, 160)
+          : "";
+      const currentPassword =
+        typeof body?.currentPassword === "string" ? body.currentPassword : "";
+      const newPassword =
+        typeof body?.newPassword === "string" ? body.newPassword : "";
+
+      if (!email || newPassword.length < 6 || newPassword.length > 128) {
+        res.status(400).json({
+          error: "Valid email and new password (6-128 characters) are required.",
+        });
+        return;
+      }
+
+      const bearerToken = extractBearerToken(req.headers.authorization);
+      const tokenPayload = bearerToken
+        ? verifyServerSessionToken(bearerToken, SESSION_SECRET)
+        : null;
+      const hasMatchingToken = Boolean(
+        tokenPayload && tokenPayload.email === email
+      );
+
+      if (!hasMatchingToken && !currentPassword) {
+        res.status(401).json({
+          error:
+            "Authentication or your current password is required to change your password.",
+        });
+        return;
+      }
+
+      const target = await findUserByEmail(email);
+      if (!target) {
+        res.status(hasMatchingToken ? 404 : 401).json({
+          error: hasMatchingToken
+            ? "ACCOUNT_NOT_FOUND"
+            : "Invalid credentials or session.",
+        });
+        return;
+      }
+
+      if (!hasMatchingToken) {
+        const validCurrent =
+          target.password_hash !== "GOOGLE_OAUTH_USER" &&
+          (await verifyPassword(currentPassword, target.password_hash));
+        if (!validCurrent) {
+          res.status(401).json({
+            error: "Current password verification failed.",
+          });
+          return;
+        }
+      }
+
+      const newHash = await hashPassword(newPassword);
+      const updated = await updateDbUserPassword(email, newHash);
+      if (!updated) {
+        res.status(404).json({ error: "ACCOUNT_NOT_FOUND" });
+        return;
+      }
+
+      const account = toPublicDbAccount(updated);
+      const sessionToken = signServerSessionToken(
+        { uid: account.id, email: updated.email, role: account.role },
+        SESSION_SECRET
+      );
+
+      res.json({
+        ok: true,
+        account,
+        sessionToken,
+      });
+    } catch (error) {
+      console.error("Change password error:", error);
+      res.status(500).json({ error: "Unable to change password right now." });
+    }
+  });
+
+  app.post("/api/auth/reset-password", limitAuth, async (req, res) => {
+    try {
+      const body = req.body as { email?: unknown };
+      const email =
+        typeof body?.email === "string"
+          ? body.email.trim().toLowerCase().slice(0, 160)
+          : "";
+
+      if (!email || !email.includes("@")) {
+        res.status(400).json({ error: "Please enter a valid email address." });
+        return;
+      }
+
+      await findUserByEmail(email).catch(() => null);
+
+      res.json({
+        ok: true,
+        message:
+          "If an account exists for that email, password recovery instructions have been sent.",
+      });
+    } catch {
+      res.status(500).json({ error: "Unable to process password reset right now." });
+    }
+  });
+
+  app.post("/api/auth/sync-google", limitAuth, async (req, res) => {
+    try {
+      const idToken = extractBearerToken(req.headers.authorization);
+      const apiKey = readFirebaseApiKey();
+      if (!idToken || !apiKey) {
+        res.status(401).json({ error: "Valid Google Firebase ID token is required." });
+        return;
+      }
+
+      const fb = await verifyFirebaseIdToken(idToken, apiKey);
+      if (!fb.ok || !fb.email) {
+        res.status(401).json({ error: fb.error || "Invalid Google ID token." });
+        return;
+      }
+
+      const body = req.body as {
+        name?: unknown;
+        role?: unknown;
+        state?: unknown;
+        district?: unknown;
+      };
+      const name =
+        typeof body?.name === "string" && body.name.trim()
+          ? body.name.trim().slice(0, 100)
+          : fb.email.split("@")[0] || "Kisan Friend";
+      const rawRole = typeof body?.role === "string" ? body.role : "farmer";
+      const role =
+        rawRole === "warehouse_owner" || rawRole === "psychiatrist"
+          ? rawRole
+          : "farmer";
+      const state =
+        typeof body?.state === "string" ? body.state.trim().slice(0, 80) : "";
+      const district =
+        typeof body?.district === "string"
+          ? body.district.trim().slice(0, 80)
+          : "";
+      const location = [district, state].filter(Boolean).join(", ") || null;
+
+      const row = await upsertGoogleDbUser({
+        email: fb.email,
+        name,
+        role,
+        state: state || null,
+        district: district || null,
+        location,
+      });
+
+      const account = toPublicDbAccount(row);
+      const sessionToken = signServerSessionToken(
+        { uid: account.id, email: row.email, role: account.role },
+        SESSION_SECRET
+      );
+
+      await recordAuditLog({
+        userId: row.id,
+        email: row.email,
+        eventType: "sync_google",
+        ipAddress: req.ip,
+        details: `Google sync role=${account.role}`,
+      });
+
+      res.json({
+        ok: true,
+        account,
+        sessionToken,
+      });
+    } catch (error) {
+      console.error("Google sync error:", error);
+      res.status(500).json({ error: "Unable to sync Google account." });
+    }
+  });
+
+  app.get("/api/auth/me", requireAuth, limitApi, async (req, res) => {
+    try {
+      const authUser = (req as AuthenticatedRequest).user;
+      if (!authUser?.email) {
+        res.status(401).json({ error: "Authenticated user email not found." });
+        return;
+      }
+      const row = await findUserByEmail(authUser.email);
+      if (!row) {
+        res.status(404).json({ error: "User profile not found." });
+        return;
+      }
+      res.json({ ok: true, account: toPublicDbAccount(row) });
+    } catch (error) {
+      console.error("Get profile error:", error);
+      res.status(500).json({ error: "Unable to load profile." });
+    }
+  });
+
+  app.patch("/api/auth/profile", requireAuth, limitApi, async (req, res) => {
+    try {
+      const authUser = (req as AuthenticatedRequest).user;
+      if (!authUser?.uid && !authUser?.email) {
+        res.status(401).json({ error: "Authenticated user identity not found." });
+        return;
+      }
+
+      // Strictly whitelist only editable profile fields; derive user from verified token (anti-IDOR)
+      const updates = sanitizeProfileUpdateBody(req.body);
+      const updated = await updateDbUserProfileByAuth(
+        { uid: authUser.uid, email: authUser.email },
+        updates
+      );
+
+      if (!updated) {
+        res.status(404).json({ error: "User profile not found." });
+        return;
+      }
+
+      await recordAuditLog({
+        userId: updated.id,
+        email: updated.email,
+        eventType: "profile_update",
+        ipAddress: req.ip,
+        details: `Updated fields: ${Object.keys(updates).join(", ") || "none"}`,
+      });
+
+      res.json({ ok: true, account: toPublicDbAccount(updated) });
+    } catch (error) {
+      console.error("Update profile error:", error);
+      res.status(500).json({ error: "Unable to save profile right now." });
+    }
   });
 
   app.get("/api/weather", requireAuth, limitAi, async (req, res) => {
@@ -1323,19 +1448,19 @@ async function startServer() {
     }
   );
 
-  if (!isProd) {
+  if (isProd) {
+    const distDir = path.resolve(__dirname, "dist");
+    app.use(express.static(distDir));
+    app.get("*", (_req, res) => {
+      res.sendFile(path.join(distDir, "index.html"));
+    });
+  } else if (process.env.API_ONLY !== "1") {
     const { createServer: createViteServer } = await import("vite");
     const vite = await createViteServer({
       server: { middlewareMode: true },
       appType: "spa",
     });
     app.use(vite.middlewares);
-  } else {
-    const distDir = path.resolve(__dirname, "dist");
-    app.use(express.static(distDir));
-    app.get("*", (_req, res) => {
-      res.sendFile(path.join(distDir, "index.html"));
-    });
   }
 
   app.listen(PORT, "0.0.0.0", () => {

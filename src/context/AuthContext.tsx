@@ -389,6 +389,36 @@ function writeLocalAuthRecords(records: StoredLocalAuthRecord[]) {
   }
 }
 
+async function parseAuthApiJson<T>(
+  res: Response,
+  fallbackError: string
+): Promise<{ data: T | null; errorText: string | null }> {
+  const raw = await res.text().catch(() => "");
+  let parsed: (T & { error?: string; message?: string }) | null = null;
+  if (raw) {
+    try {
+      parsed = JSON.parse(raw) as T & { error?: string; message?: string };
+    } catch {
+      parsed = null;
+    }
+  }
+  if (!res.ok) {
+    const serverMsg =
+      parsed?.error ||
+      parsed?.message ||
+      (raw && !raw.trim().startsWith("<") ? raw.trim().slice(0, 180) : "") ||
+      `${fallbackError} (HTTP ${res.status})`;
+    return { data: parsed, errorText: serverMsg };
+  }
+  if (!parsed) {
+    return {
+      data: null,
+      errorText: `Unexpected server response (HTTP ${res.status}).`,
+    };
+  }
+  return { data: parsed, errorText: null };
+}
+
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [firebaseUser, setFirebaseUser] = useState<User | null>(null);
   const [demoAccount, setDemoAccountState] =
@@ -969,13 +999,47 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     pendingGoogleStateRef.current = cleanState;
     pendingGoogleDistrictRef.current = cleanDistrict;
     const cred = await signInWithPopup(auth, googleProvider);
+    const displayName = sanitizeStr(
+      cred.user.displayName || cred.user.email?.split("@")[0] || "Kisan Friend",
+      100
+    );
+
+    try {
+      const idToken = await cred.user.getIdToken();
+      if (idToken) {
+        const syncRes = await fetch("/api/auth/sync-google", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${idToken}`,
+          },
+          body: JSON.stringify({
+            name: displayName,
+            role: safeRole,
+            state: cleanState,
+            district: cleanDistrict,
+          }),
+        });
+        if (syncRes.ok) {
+          const syncData = (await syncRes.json()) as { sessionToken?: string };
+          if (typeof syncData.sessionToken === "string" && syncData.sessionToken) {
+            serverSessionTokenRef.current = syncData.sessionToken;
+            if (typeof window !== "undefined") {
+              window.localStorage.setItem(
+                "bhoomi_session_token_v1",
+                syncData.sessionToken
+              );
+            }
+          }
+        }
+      }
+    } catch {
+      // Non-blocking PostgreSQL sync; Firebase Auth session remains active
+    }
+
     const userRef = doc(db, "users", cred.user.uid);
     const snap = await getDoc(userRef);
     if (!snap.exists()) {
-      const displayName = sanitizeStr(
-        cred.user.displayName || cred.user.email?.split("@")[0] || "Kisan Friend",
-        100
-      );
       await setDoc(userRef, {
         uid: cred.user.uid,
         name: displayName,
@@ -1098,12 +1162,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       summary: "Registered BhoomiBandhu account.",
     };
 
+    let regRes: Response;
     try {
-      const regRes = await fetch("/api/auth/register", {
+      regRes = await fetch("/api/auth/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          id: generatedUid,
           name: cleanName,
           email: cleanEmail,
           password,
@@ -1115,52 +1179,33 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           department: accountCred.department,
         }),
       });
-      if (regRes.status === 409) {
-        const errBody = (await regRes.json().catch(() => ({}))) as {
-          error?: string;
-        };
-        throw new Error(
-          errBody.error ||
-            "An account with this email already exists. Please log in instead."
-        );
-      }
-      if (regRes.ok) {
-        const data = (await regRes.json()) as {
-          account?: Omit<DemoAccountCredential, "password">;
-          sessionToken?: string;
-        };
-        if (typeof data.sessionToken === "string" && data.sessionToken) {
-          serverSessionTokenRef.current = data.sessionToken;
-          if (typeof window !== "undefined") {
-            window.localStorage.setItem("bhoomi_session_token_v1", data.sessionToken);
-          }
-        }
-        if (data.account) {
-          accountCred = toSessionCredential(data.account);
-        }
-      }
-    } catch (err) {
-      if (
-        err instanceof Error &&
-        err.message.includes("already exists")
-      ) {
-        throw err;
-      }
-      // Continue with client-side salted hash persistence if offline/transient
+    } catch {
+      throw new Error(
+        "Unable to reach the authentication server. Please verify the API server is running and try again."
+      );
     }
 
-    const { password: _unusedPwd, ...credWithoutPassword } = accountCred;
-    const localRecord = await createLocalAuthRecord(
-      credWithoutPassword,
-      password,
-      false
-    );
-    writeLocalAuthRecords([
-      localRecord,
-      ...existingLocal.filter(
-        (r) => r.credential.email.toLowerCase() !== cleanEmail
-      ),
-    ]);
+    const { data: regData, errorText } = await parseAuthApiJson<{
+      account?: Omit<DemoAccountCredential, "password">;
+      sessionToken?: string;
+    }>(regRes, "Registration failed");
+
+    if (errorText || !regData) {
+      throw new Error(errorText || "Registration failed.");
+    }
+
+    if (typeof regData.sessionToken === "string" && regData.sessionToken) {
+      serverSessionTokenRef.current = regData.sessionToken;
+      if (typeof window !== "undefined") {
+        window.localStorage.setItem(
+          "bhoomi_session_token_v1",
+          regData.sessionToken
+        );
+      }
+    }
+    if (regData.account) {
+      accountCred = toSessionCredential(regData.account);
+    }
 
     const appProfile: UserProfileData = {
       uid: accountCred.id,
@@ -1179,10 +1224,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       notificationsEnabled: true,
     };
 
-    setDemoProvisionedAccounts((prev) => [
-      { ...accountCred, password },
-      ...prev.filter((a) => a.email.toLowerCase() !== cleanEmail),
-    ]);
     persistLocalUserProfile(appProfile);
 
     if (safeRole === "psychiatrist") {
@@ -1225,56 +1266,53 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const logInWithEmail = async (email: string, password: string) => {
     const cleanEmail = normalizeAuthEmail(email);
 
-    const matchedProvisioned = demoProvisionedAccounts.find(
-      (a) =>
-        a.email.toLowerCase() === cleanEmail &&
-        a.password === password
-    );
-    if (matchedProvisioned) {
-      setDemoAccount(matchedProvisioned);
-      setAuthReady(true);
-      return;
-    }
-
-    const localRecords = readLocalAuthRecords();
-    for (const rec of localRecords) {
-      if (rec.credential.email.toLowerCase() === cleanEmail) {
-        const isValid = await verifyLocalAuthRecord(rec, password);
-        if (isValid) {
-          const cred = toSessionCredential(rec.credential);
-          setDemoAccount(cred);
-          setAuthReady(true);
-          return;
-        }
-      }
-    }
-
+    let authRes: Response | null = null;
     try {
-      const authRes = await fetch("/api/auth/login", {
+      authRes = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: cleanEmail, password }),
       });
-      if (authRes.ok) {
-        const authData = (await authRes.json()) as {
-          account?: Omit<DemoAccountCredential, "password">;
-          sessionToken?: string;
-        };
-        if (typeof authData.sessionToken === "string" && authData.sessionToken) {
-          serverSessionTokenRef.current = authData.sessionToken;
-          if (typeof window !== "undefined") {
-            window.localStorage.setItem("bhoomi_session_token_v1", authData.sessionToken);
-          }
-        }
-        if (authData.account) {
-          const sessionCred = toSessionCredential(authData.account);
-          setDemoAccount(sessionCred);
-          setAuthReady(true);
-          return;
+    } catch {
+      throw new Error(
+        "Unable to reach the authentication server. Please verify the API server is running and try again."
+      );
+    }
+
+    if (authRes.ok) {
+      const { data: authData, errorText } = await parseAuthApiJson<{
+        account?: Omit<DemoAccountCredential, "password">;
+        sessionToken?: string;
+      }>(authRes, "Sign in failed");
+      if (errorText || !authData) {
+        throw new Error(errorText || "Sign in failed.");
+      }
+      if (typeof authData.sessionToken === "string" && authData.sessionToken) {
+        serverSessionTokenRef.current = authData.sessionToken;
+        if (typeof window !== "undefined") {
+          window.localStorage.setItem(
+            "bhoomi_session_token_v1",
+            authData.sessionToken
+          );
         }
       }
-    } catch {
-      // Fall through to Firebase auth attempt
+      if (authData.account) {
+        const sessionCred = toSessionCredential(authData.account);
+        setDemoAccount(sessionCred);
+        setAuthReady(true);
+        return;
+      }
+    }
+
+    if (authRes.status !== 404) {
+      const { errorText } = await parseAuthApiJson<Record<string, unknown>>(
+        authRes,
+        "Incorrect email or password. Please check your credentials and try again."
+      );
+      throw new Error(
+        errorText ||
+          "Incorrect email or password. Please check your credentials and try again."
+      );
     }
 
     try {
@@ -1315,53 +1353,134 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   };
 
   const updateUserProfile = async (updates: Partial<UserProfileData>) => {
-    if (!user || !effectiveProfile) {
+    if (!effectiveProfile && !user) {
       throw new Error("Please sign in to save your profile.");
     }
-    if (isDemoMode) {
-      const updatedProfile: UserProfileData = {
-        ...effectiveProfile,
-        name: sanitizeStr(updates.name ?? effectiveProfile.name, 100),
-        phone: sanitizeStr(updates.phone ?? effectiveProfile.phone, 24),
-        state: sanitizeStr(updates.state ?? effectiveProfile.state, 80),
-        district: sanitizeStr(updates.district ?? effectiveProfile.district, 80),
-        landSizeAcres: Number(
-          updates.landSizeAcres ?? effectiveProfile.landSizeAcres
-        ),
-        primaryCrops: (updates.primaryCrops ?? effectiveProfile.primaryCrops)
-          .slice(0, 10)
-          .map((c) => sanitizeStr(c, 40)),
-        specialization:
-          updates.specialization !== undefined
-            ? sanitizeStr(updates.specialization, 100)
-            : effectiveProfile.specialization,
-        qualification:
-          updates.qualification !== undefined
-            ? sanitizeStr(updates.qualification, 100)
-            : effectiveProfile.qualification,
-        department:
-          updates.department !== undefined
-            ? sanitizeStr(updates.department, 80)
-            : effectiveProfile.department,
-        notificationsEnabled:
-          updates.notificationsEnabled ?? effectiveProfile.notificationsEnabled,
-      };
-      persistLocalUserProfile(updatedProfile);
-      setDemoAccount((prev) =>
-        prev
-          ? {
-              ...prev,
+
+    const baseProfile: UserProfileData = effectiveProfile || {
+      uid: user!.uid,
+      name: user!.displayName || "User",
+      email: user!.email || "",
+      role: "farmer",
+      phone: "",
+      state: "",
+      district: "",
+      landSizeAcres: 2.5,
+      primaryCrops: ["Wheat"],
+      notificationsEnabled: true,
+    };
+
+    const updatedProfile: UserProfileData = {
+      ...baseProfile,
+      name: sanitizeStr(updates.name ?? baseProfile.name, 100),
+      phone: sanitizeStr(updates.phone ?? baseProfile.phone, 24),
+      state: sanitizeStr(updates.state ?? baseProfile.state, 80),
+      district: sanitizeStr(updates.district ?? baseProfile.district, 80),
+      landSizeAcres: Number(
+        updates.landSizeAcres ?? baseProfile.landSizeAcres
+      ),
+      primaryCrops: (updates.primaryCrops ?? baseProfile.primaryCrops)
+        .slice(0, 10)
+        .map((c) => sanitizeStr(c, 40)),
+      specialization:
+        updates.specialization !== undefined
+          ? sanitizeStr(updates.specialization, 100)
+          : baseProfile.specialization,
+      qualification:
+        updates.qualification !== undefined
+          ? sanitizeStr(updates.qualification, 100)
+          : baseProfile.qualification,
+      department:
+        updates.department !== undefined
+          ? sanitizeStr(updates.department, 80)
+          : baseProfile.department,
+      notificationsEnabled:
+        updates.notificationsEnabled ?? baseProfile.notificationsEnabled,
+    };
+
+    const hasSessionToken = Boolean(
+      serverSessionTokenRef.current ||
+        (typeof window !== "undefined" &&
+          window.localStorage.getItem("bhoomi_session_token_v1"))
+    );
+
+    if (auth.currentUser && !hasSessionToken) {
+      try {
+        const idToken = await auth.currentUser.getIdToken(true);
+        if (idToken) {
+          const syncRes = await fetch("/api/auth/sync-google", {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${idToken}`,
+            },
+            body: JSON.stringify({
               name: updatedProfile.name,
+              role: baseProfile.role,
               state: updatedProfile.state,
               district: updatedProfile.district,
-              phone: updatedProfile.phone,
+            }),
+          });
+          if (syncRes.ok) {
+            const syncData = (await syncRes.json()) as { sessionToken?: string };
+            if (typeof syncData.sessionToken === "string" && syncData.sessionToken) {
+              serverSessionTokenRef.current = syncData.sessionToken;
+              if (typeof window !== "undefined") {
+                window.localStorage.setItem(
+                  "bhoomi_session_token_v1",
+                  syncData.sessionToken
+                );
+              }
             }
-          : prev
-      );
-      return;
+          }
+        }
+      } catch {
+        // Proceed with Firebase ID token on /api/auth/profile
+      }
     }
 
-    await updateUserProfileFirestore(db, user.uid, updates);
+    const authHeaders = await getAuthHeaders(true);
+    if (authHeaders.Authorization) {
+      const res = await fetch("/api/auth/profile", {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          ...authHeaders,
+        },
+        body: JSON.stringify({
+          name: updatedProfile.name,
+          phone: updatedProfile.phone,
+          state: updatedProfile.state,
+          district: updatedProfile.district,
+          landSizeAcres: updatedProfile.landSizeAcres,
+          primaryCrops: updatedProfile.primaryCrops,
+          notificationsEnabled: updatedProfile.notificationsEnabled,
+        }),
+      });
+      if (!res.ok) {
+        const errData = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(errData.error || "Unable to save profile.");
+      }
+    }
+
+    // Update React state immediately
+    setProfile(updatedProfile);
+    persistLocalUserProfile(updatedProfile);
+    setDemoAccount((prev) =>
+      prev
+        ? {
+            ...prev,
+            name: updatedProfile.name,
+            state: updatedProfile.state,
+            district: updatedProfile.district,
+            phone: updatedProfile.phone,
+          }
+        : prev
+    );
+
+    if (auth.currentUser && user) {
+      await updateUserProfileFirestore(db, user.uid, updates);
+    }
   };
 
   const isSchemeSaved = (schemeId: string) =>

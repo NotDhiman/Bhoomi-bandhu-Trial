@@ -314,7 +314,7 @@ service cloud.firestore {
         && (
           isAdmin() || (
             request.auth.uid == userId
-            && incoming().role in ['farmer', 'warehouse_owner', 'psychiatrist']
+            && incoming().role in ['farmer', 'warehouse_owner']
             && (!('mustChangePassword' in incoming()) || incoming().mustChangePassword == false)
           )
         );
@@ -331,8 +331,8 @@ service cloud.firestore {
             && (!('mustChangePassword' in incoming()) || incoming().mustChangePassword == false)
             && incoming().diff(existing()).affectedKeys().hasOnly([
               'name', 'phone', 'state', 'district', 'landSizeAcres',
-              'primaryCrops', 'specialization', 'qualification', 'department',
-              'availableForConsult', 'notificationsEnabled', 'mustChangePassword', 'updatedAt'
+              'primaryCrops', 'specialization', 'qualification',
+              'availableForConsult', 'notificationsEnabled', 'updatedAt'
             ])
           )
         );

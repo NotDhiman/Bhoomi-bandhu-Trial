@@ -142,6 +142,9 @@ export function AuthPage() {
     if (msg.includes("auth/popup-closed-by-user")) {
       return "Google Sign-In window was closed before completing.";
     }
+    if (msg === "Failed to fetch" || msg.includes("NetworkError")) {
+      return "Cannot reach the authentication server. Please try again in a moment.";
+    }
     return msg;
   };
 

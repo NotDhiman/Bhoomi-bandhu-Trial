@@ -417,6 +417,61 @@ export function stripEmailHeaderInjection(value: string): string {
   return value.replace(/[\r\n\0]+/g, " ").trim();
 }
 
+export function isSelfRegistrableRole(
+  role: unknown
+): role is "farmer" | "warehouse_owner" {
+  return role === "farmer" || role === "warehouse_owner";
+}
+
+export function sanitizeProfileUpdateBody(body: unknown): {
+  name?: string;
+  phone?: string;
+  state?: string;
+  district?: string;
+  landSizeAcres?: number;
+  primaryCrops?: string[];
+  notificationsEnabled?: boolean;
+} {
+  if (!body || typeof body !== "object") return {};
+  const raw = body as Record<string, unknown>;
+  const out: {
+    name?: string;
+    phone?: string;
+    state?: string;
+    district?: string;
+    landSizeAcres?: number;
+    primaryCrops?: string[];
+    notificationsEnabled?: boolean;
+  } = {};
+
+  if (typeof raw.name === "string" && raw.name.trim()) {
+    out.name = raw.name.trim().slice(0, 100);
+  }
+  if (typeof raw.phone === "string") {
+    out.phone = raw.phone.trim().slice(0, 24);
+  }
+  if (typeof raw.state === "string") {
+    out.state = raw.state.trim().slice(0, 80);
+  }
+  if (typeof raw.district === "string") {
+    out.district = raw.district.trim().slice(0, 80);
+  }
+  if (typeof raw.landSizeAcres === "number" && Number.isFinite(raw.landSizeAcres)) {
+    out.landSizeAcres = Math.max(0, Math.min(100000, raw.landSizeAcres));
+  }
+  if (Array.isArray(raw.primaryCrops)) {
+    out.primaryCrops = raw.primaryCrops
+      .filter((c): c is string => typeof c === "string")
+      .map((c) => c.trim().slice(0, 40))
+      .filter(Boolean)
+      .slice(0, 10);
+  }
+  if (typeof raw.notificationsEnabled === "boolean") {
+    out.notificationsEnabled = raw.notificationsEnabled;
+  }
+  return out;
+}
+
 export class SlidingWindowRateLimiter {
   private readonly maxRequests: number;
   private readonly windowMs: number;
