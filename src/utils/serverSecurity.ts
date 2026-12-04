@@ -421,6 +421,17 @@ export function formatSafeErrorMessage(
       : undefined;
 
   if (
+    upper.includes("FAILED_PRECONDITION") &&
+    upper.includes("USER LOCATION IS NOT SUPPORTED")
+  ) {
+    return {
+      status: 503,
+      message:
+        "Gemini is rejecting requests from this server's current network location. The service needs a supported outbound region.",
+    };
+  }
+
+  if (
     numericStatus === 403 ||
     upper.includes("API_KEY_INVALID") ||
     upper.includes("PERMISSION_DENIED")

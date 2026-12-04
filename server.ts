@@ -2210,7 +2210,7 @@ Return valid JSON only with this exact shape:
         } catch (error) {
           lastError = error;
           console.error(`[chat] Model ${prepared.model} failed:`, error);
-          if (index === candidates.length - 1) {
+          if (!isModelNotFoundError(error) || index === candidates.length - 1) {
             throw error;
           }
         }

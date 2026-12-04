@@ -297,6 +297,13 @@ test("formatSafeErrorMessage strips internal stack/details and provides clean us
   const badKeyError = new Error("API_KEY_INVALID 403");
   const formattedKey = formatSafeErrorMessage(badKeyError);
   assert.equal(formattedKey.status, 403);
+
+  const locationError = new Error(
+    'ApiError: {"error":{"code":400,"message":"User location is not supported for the API use.","status":"FAILED_PRECONDITION"}}'
+  );
+  const formattedLocation = formatSafeErrorMessage(locationError);
+  assert.equal(formattedLocation.status, 503);
+  assert.match(formattedLocation.message, /server's current network location/i);
 });
 
 test("sanitizePortalUrl rejects javascript: and unapproved hosts while normalizing safe origins", () => {
