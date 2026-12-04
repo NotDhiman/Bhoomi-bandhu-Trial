@@ -2133,6 +2133,11 @@ Return valid JSON only with this exact shape:
   });
 
   app.post("/api/chat", requireAuth, limitAi, limitDailyAi, async (req, res) => {
+    const respondBadRequest = (message: string | undefined) => {
+      console.error("[chat] Returning 400. Request body:", req.body);
+      res.status(400).json({ error: message || "Invalid AI request parameters." });
+    };
+
     try {
       const authUser = (req as AuthenticatedRequest).user;
       if (!authUser?.uid) {
@@ -2165,7 +2170,7 @@ Return valid JSON only with this exact shape:
 
       const validation = validateChatPayload(req.body);
       if (!validation.valid || !validation.data) {
-        res.status(400).json({ error: validation.error || "Invalid chat payload." });
+        respondBadRequest(validation.error || "Invalid chat payload.");
         return;
       }
 
@@ -2173,7 +2178,7 @@ Return valid JSON only with this exact shape:
       const candidates = getChatModelCandidates(mode);
       const initial = prepareGeminiChat(ai, messages, mode, requestedLanguage, candidates[0]);
       if ("error" in initial) {
-        res.status(400).json({ error: initial.error });
+        respondBadRequest(initial.error);
         return;
       }
 
@@ -2186,7 +2191,7 @@ Return valid JSON only with this exact shape:
             ? initial
             : prepareGeminiChat(ai, messages, mode, requestedLanguage, candidates[index]);
         if ("error" in prepared) {
-          res.status(400).json({ error: prepared.error });
+          respondBadRequest(prepared.error);
           return;
         }
         try {
@@ -2220,9 +2225,10 @@ Return valid JSON only with this exact shape:
       }
 
       const quotaAfter = await recordChatQuotaUsage(authUser.uid);
+      const requestedSessionId = (req.body as { sessionId?: unknown })?.sessionId;
       const rawSessionId =
-        typeof (req.body as { sessionId?: unknown })?.sessionId === "string"
-          ? (req.body as { sessionId: string }).sessionId.trim()
+        typeof requestedSessionId === "string" && requestedSessionId.trim()
+          ? requestedSessionId.trim()
           : null;
       const savedSessionId = await saveChatTurn({
         userId: authUser.uid,
@@ -2246,6 +2252,9 @@ Return valid JSON only with this exact shape:
     } catch (error: unknown) {
       console.error("Gemini chat error:", error);
       const safe = formatSafeErrorMessage(error);
+      if (safe.status === 400) {
+        console.error("[chat] AI request returned 400. Request body:", req.body);
+      }
       res.status(safe.status).json({ error: safe.message });
     }
   });

@@ -221,6 +221,7 @@ export function validateChatPayload(body: unknown): {
     message?: unknown;
     mode?: unknown;
     language?: unknown;
+    sessionId?: unknown;
   };
 
   const historyInput = Array.isArray(raw.history) ? raw.history : raw.messages;
@@ -301,6 +302,8 @@ export function validateChatPayload(body: unknown): {
   const mode: "fast" | "balanced" | "deep" =
     normalizedMode === "fast"
       ? "fast"
+      : normalizedMode === "balanced"
+      ? "balanced"
       : normalizedMode === "deep" ||
         normalizedMode === "deep thinking" ||
         normalizedMode === "deep-thinking" ||
@@ -309,8 +312,28 @@ export function validateChatPayload(body: unknown): {
       : "balanced";
 
   const rawLang = typeof raw.language === "string" ? raw.language.trim() : "";
-  const language = rawLang
-    ? rawLang.slice(0, 40).replace(/[\u0000-\u001f\u007f]/g, "").trim()
+  const cleanedLanguage = rawLang
+    .slice(0, 40)
+    .replace(/[\u0000-\u001f\u007f]/g, "")
+    .trim();
+  const languageNamesByCode: Record<string, string> = {
+    en: "English",
+    hi: "Hindi",
+    gu: "Gujarati",
+    mr: "Marathi",
+    ur: "Urdu",
+    pa: "Punjabi",
+    bn: "Bengali",
+    ta: "Tamil",
+    kn: "Kannada",
+    ml: "Malayalam",
+    te: "Telugu",
+  };
+  const languageCode = cleanedLanguage.toLowerCase().split(/[-_]/, 1)[0] || "";
+  const language = cleanedLanguage
+    ? Object.prototype.hasOwnProperty.call(languageNamesByCode, languageCode)
+      ? languageNamesByCode[languageCode]
+      : cleanedLanguage
     : "English";
 
   return {

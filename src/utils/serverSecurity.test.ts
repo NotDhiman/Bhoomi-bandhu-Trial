@@ -204,6 +204,47 @@ test("validateChatPayload strips welcome turns, merges consecutive users, and ac
   ]);
 });
 
+test("validateChatPayload accepts absent or empty session IDs and expands short language codes", () => {
+  const sessionIds = [undefined, null, ""];
+  const languageCodes = {
+    en: "English",
+    hi: "Hindi",
+    gu: "Gujarati",
+    mr: "Marathi",
+    ur: "Urdu",
+    pa: "Punjabi",
+    bn: "Bengali",
+    ta: "Tamil",
+    kn: "Kannada",
+    ml: "Malayalam",
+    te: "Telugu",
+  };
+  for (const sessionId of sessionIds) {
+    for (const [code, name] of Object.entries(languageCodes)) {
+      const result = validateChatPayload({
+        sessionId,
+        history: [],
+        message: "Help me choose a crop.",
+        mode: " BALANCED ",
+        language: code,
+      });
+      assert.equal(result.valid, true);
+      assert.equal(result.data?.mode, "balanced");
+      assert.equal(result.data?.language, name);
+    }
+  }
+
+  const fullName = validateChatPayload({
+    history: [],
+    message: "What should I sow?",
+    mode: "FAST",
+    language: "English",
+  });
+  assert.equal(fullName.valid, true);
+  assert.equal(fullName.data?.mode, "fast");
+  assert.equal(fullName.data?.language, "English");
+});
+
 test("validateWeatherLocation validates length and rejects script/injection tokens", () => {
   assert.equal(validateWeatherLocation("Ludhiana, Punjab").valid, true);
   assert.equal(validateWeatherLocation("Nashik").valid, true);

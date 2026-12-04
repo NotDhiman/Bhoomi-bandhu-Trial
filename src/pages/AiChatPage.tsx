@@ -323,13 +323,22 @@ export function AiChatPage() {
       }
 
       const authHeaders = await getAuthHeaders(true);
-      const payloadBody = JSON.stringify({
-        sessionId: activeSessionId,
+      const payload: {
+        message: string;
+        history: Array<{ role: "user" | "model"; text: string }>;
+        mode: ChatMode;
+        language: string;
+        sessionId?: string;
+      } = {
         message: latestMessage.text,
         history: conversation.map(({ role, text }) => ({ role, text })),
         mode,
         language: currentLanguage.englishName,
-      });
+      };
+      if (typeof activeSessionId === "string" && activeSessionId.trim()) {
+        payload.sessionId = activeSessionId.trim();
+      }
+      const payloadBody = JSON.stringify(payload);
 
       const res = await fetch("/api/chat", {
         method: "POST",
