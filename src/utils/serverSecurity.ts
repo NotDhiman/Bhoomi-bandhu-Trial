@@ -217,23 +217,27 @@ export function validateChatPayload(body: unknown): {
   }
   const raw = body as {
     messages?: unknown;
+    history?: unknown;
+    message?: unknown;
     mode?: unknown;
     language?: unknown;
   };
 
-  if (!Array.isArray(raw.messages)) {
-    return { valid: false, error: "'messages' field must be an array." };
+  const historyInput = Array.isArray(raw.history) ? raw.history : raw.messages;
+  if (!Array.isArray(historyInput)) {
+    return { valid: false, error: "'history' field must be an array." };
   }
-  if (raw.messages.length === 0) {
-    return { valid: false, error: "Messages array cannot be empty." };
+  const hasSeparateMessage = raw.message !== undefined;
+  if (hasSeparateMessage && typeof raw.message !== "string") {
+    return { valid: false, error: "'message' field must be a string." };
   }
-  if (raw.messages.length > 30) {
+  if (historyInput.length > 30) {
     return { valid: false, error: "Messages history exceeds maximum allowed limit (30)." };
   }
 
   const validatedMessages: ValidatedChatMessage[] = [];
-  for (let i = 0; i < raw.messages.length; i++) {
-    const item = raw.messages[i];
+  for (let i = 0; i < historyInput.length; i++) {
+    const item = historyInput[i];
     if (!item || typeof item !== "object") {
       return { valid: false, error: `Message at index ${i} is not a valid object.` };
     }
@@ -255,22 +259,59 @@ export function validateChatPayload(body: unknown): {
     validatedMessages.push({ role, text: trimmed });
   }
 
-  const last = validatedMessages[validatedMessages.length - 1];
+  if (hasSeparateMessage) {
+    const latestText = (raw.message as string).trim();
+    if (!latestText) {
+      return { valid: false, error: "'message' field cannot be empty." };
+    }
+    if (latestText.length > 4000) {
+      return { valid: false, error: "'message' field exceeds maximum length of 4000 characters." };
+    }
+    validatedMessages.push({ role: "user", text: latestText });
+  }
+
+  while (validatedMessages.length > 0 && validatedMessages[0].role === "model") {
+    validatedMessages.shift();
+  }
+
+  const normalizedMessages: ValidatedChatMessage[] = [];
+  for (const current of validatedMessages) {
+    const previous = normalizedMessages[normalizedMessages.length - 1];
+    if (previous?.role === current.role) {
+      previous.text = `${previous.text}\n\n${current.text}`.slice(-4000);
+    } else {
+      normalizedMessages.push({ ...current });
+    }
+  }
+
+  if (normalizedMessages.length === 0) {
+    return { valid: false, error: "Messages array cannot be empty." };
+  }
+  if (normalizedMessages.length > 30) {
+    return { valid: false, error: "Messages history exceeds maximum allowed limit (30)." };
+  }
+
+  const last = normalizedMessages[normalizedMessages.length - 1];
   if (last.role !== "user") {
     return { valid: false, error: "The latest message in the conversation must be from 'user'." };
   }
 
   const rawMode = raw.mode;
+  const normalizedMode = typeof rawMode === "string" ? rawMode.trim().toLowerCase() : "";
   const mode: "fast" | "balanced" | "deep" =
-    rawMode === "fast" || rawMode === "deep" ? rawMode : "balanced";
+    normalizedMode === "fast" || normalizedMode === "deep" || normalizedMode === "balanced"
+      ? normalizedMode
+      : "balanced";
 
   const rawLang = typeof raw.language === "string" ? raw.language.trim() : "";
-  const language = rawLang ? rawLang.slice(0, 40).replace(/[^a-zA-Z0-9\s-]/g, "") : "English";
+  const language = rawLang
+    ? rawLang.slice(0, 40).replace(/[\u0000-\u001f\u007f]/g, "").trim()
+    : "English";
 
   return {
     valid: true,
     data: {
-      messages: validatedMessages,
+      messages: normalizedMessages,
       mode,
       language: language || "English",
     },

@@ -30,6 +30,22 @@ interface ChatMessage {
 
 type ChatMode = "balanced" | "fast" | "deep";
 
+function normalizeChatHistory(history: ChatMessage[]): ChatMessage[] {
+  const normalized: ChatMessage[] = [];
+  for (const message of history) {
+    const text = message.text.trim();
+    if (message.id === "welcome" || !text) continue;
+    const previous = normalized[normalized.length - 1];
+    if (previous?.role === message.role) {
+      previous.text = `${previous.text}\n\n${text}`.slice(-4000);
+    } else {
+      normalized.push({ ...message, text });
+    }
+  }
+  while (normalized[0]?.role === "model") normalized.shift();
+  return normalized.slice(-30);
+}
+
 interface BrowserSpeechRecognitionEvent {
   results: ArrayLike<ArrayLike<{ transcript: string }>>;
 }
@@ -127,19 +143,22 @@ export function AiChatPage() {
 
     if (!user) {
       setError("Please sign in to your BhoomiBandhu account to chat with AI.");
+      setMessages(messages);
       setSending(false);
       return;
     }
 
     try {
-      const apiMessages = nextHistory
-        .filter((m) => m.id !== "welcome")
-        .slice(-6)
-        .map((m) => ({ role: m.role, text: m.text }));
+      const conversation = normalizeChatHistory(nextHistory).slice(-6);
+      const latestMessage = conversation.pop();
+      if (!latestMessage || latestMessage.role !== "user") {
+        throw new Error("Please enter a message before sending.");
+      }
 
       const authHeaders = await getAuthHeaders(true);
       const payloadBody = JSON.stringify({
-        messages: apiMessages,
+        message: latestMessage.text,
+        history: conversation.map(({ role, text }) => ({ role, text })),
         mode,
         language: currentLanguage.englishName,
       });
@@ -244,9 +263,7 @@ export function AiChatPage() {
         }
       }
     } catch (err) {
-      if (!streamedReply.trim()) {
-        setMessages(nextHistory);
-      }
+      setMessages(messages);
       setError(
         err instanceof Error
           ? err.message

@@ -179,7 +179,7 @@ async function startServer() {
     res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
     res.setHeader(
       "Permissions-Policy",
-      "camera=(), microphone=(self), geolocation=()"
+      "camera=(), microphone=(self), geolocation=(self)"
     );
     res.setHeader("Cross-Origin-Opener-Policy", "same-origin-allow-popups");
     res.setHeader(
@@ -1568,9 +1568,28 @@ Return valid JSON only with this exact shape:
       };
     }
     return {
-      model: "gemini-4-hydrogen",
+      model: "gemini-3.8-flash",
       thinkingLevel: ThinkingLevel.LOW,
     };
+  }
+
+  function getChatModelCandidates(mode: ChatMode) {
+    const primary = resolveChatModelConfig(mode);
+    const candidates = [
+      primary,
+      { model: "gemini-3.8-flash", thinkingLevel: ThinkingLevel.LOW },
+      { model: "gemini-3.5-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL },
+    ];
+    return candidates.filter(
+      (candidate, index) =>
+        candidates.findIndex((item) => item.model === candidate.model) === index
+    );
+  }
+
+  function isModelNotFoundError(error: unknown): boolean {
+    const message = error instanceof Error ? error.message : String(error ?? "");
+    const status = (error as { status?: unknown })?.status;
+    return status === 404 || /\b404\b|NOT_FOUND|MODEL_NOT_FOUND/i.test(message);
   }
 
   function normalizeGeminiTurns(messages: Array<{ role: "user" | "model"; text: string }>) {
@@ -1595,8 +1614,11 @@ Return valid JSON only with this exact shape:
     language?: string;
   }) {
     const messages = Array.isArray(body?.messages) ? body.messages : [];
+    const normalizedMode = String(body?.mode ?? "").trim().toLowerCase();
     const mode: ChatMode =
-      body?.mode === "fast" || body?.mode === "deep" ? body.mode : "balanced";
+      normalizedMode === "fast" || normalizedMode === "deep" || normalizedMode === "balanced"
+        ? normalizedMode
+        : "balanced";
     const requestedLanguage =
       typeof body?.language === "string" && body.language.trim()
         ? body.language.trim().slice(0, 40)
@@ -1687,7 +1709,8 @@ Return valid JSON only with this exact shape:
     ai: GoogleGenAI,
     messages: Array<{ role: "user" | "model"; text: string }>,
     mode: ChatMode,
-    requestedLanguage: string
+    requestedLanguage: string,
+    modelConfig = resolveChatModelConfig(mode)
   ) {
     const sanitized = normalizeGeminiTurns(messages.slice(-6));
     if (sanitized.length === 0) {
@@ -1703,7 +1726,7 @@ Return valid JSON only with this exact shape:
       parts: [{ text: m.text.trim() }],
     }));
 
-    const { model, thinkingLevel } = resolveChatModelConfig(mode);
+    const { model, thinkingLevel } = modelConfig;
     const languageHint =
       requestedLanguage.toLowerCase() === "english"
         ? ""
@@ -1742,30 +1765,48 @@ Return valid JSON only with this exact shape:
       }
 
       const { messages, mode, language: requestedLanguage } = validation.data;
-      const prepared = prepareGeminiChat(ai, messages, mode, requestedLanguage);
-      if ("error" in prepared) {
-        res.status(400).json({ error: prepared.error });
+      const candidates = getChatModelCandidates(mode);
+      const initial = prepareGeminiChat(ai, messages, mode, requestedLanguage, candidates[0]);
+      if ("error" in initial) {
+        res.status(400).json({ error: initial.error });
         return;
       }
-
-      const { chat, lastMessage, model } = prepared;
 
       res.setHeader("Content-Type", "text/event-stream; charset=utf-8");
       res.setHeader("Cache-Control", "no-cache, no-transform");
       res.setHeader("Connection", "keep-alive");
       res.flushHeaders?.();
 
-      const streamResult = await chat.sendMessageStream({
-        message: lastMessage.text.trim(),
-      });
-
       let fullText = "";
-      for await (const chunk of streamResult) {
-        const c = chunk as GenerateContentResponse;
-        const text = c.text ?? "";
-        if (text) {
-          fullText += text;
-          res.write(`data: ${JSON.stringify({ chunk: text })}\n\n`);
+      let modelUsed = candidates[0].model;
+      for (let index = 0; index < candidates.length; index++) {
+        const prepared =
+          index === 0
+            ? initial
+            : prepareGeminiChat(ai, messages, mode, requestedLanguage, candidates[index]);
+        if ("error" in prepared) {
+          res.write(`data: ${JSON.stringify({ error: prepared.error })}\n\n`);
+          res.end();
+          return;
+        }
+        try {
+          modelUsed = prepared.model;
+          const streamResult = await prepared.chat.sendMessageStream({
+            message: prepared.lastMessage.text.trim(),
+          });
+          for await (const chunk of streamResult) {
+            const c = chunk as GenerateContentResponse;
+            const text = c.text ?? "";
+            if (text) {
+              fullText += text;
+              res.write(`data: ${JSON.stringify({ chunk: text })}\n\n`);
+            }
+          }
+          break;
+        } catch (error) {
+          if (!isModelNotFoundError(error) || fullText || index === candidates.length - 1) {
+            throw error;
+          }
         }
       }
 
@@ -1779,7 +1820,7 @@ Return valid JSON only with this exact shape:
       }
 
       res.write(
-        `data: ${JSON.stringify({ done: true, modelUsed: model, mode })}\n\n`
+        `data: ${JSON.stringify({ done: true, modelUsed, mode })}\n\n`
       );
       res.end();
     } catch (error: unknown) {
@@ -1813,17 +1854,37 @@ Return valid JSON only with this exact shape:
       }
 
       const { messages, mode, language: requestedLanguage } = validation.data;
-      const prepared = prepareGeminiChat(ai, messages, mode, requestedLanguage);
-      if ("error" in prepared) {
-        res.status(400).json({ error: prepared.error });
+      const candidates = getChatModelCandidates(mode);
+      const initial = prepareGeminiChat(ai, messages, mode, requestedLanguage, candidates[0]);
+      if ("error" in initial) {
+        res.status(400).json({ error: initial.error });
         return;
       }
 
-      const { chat, lastMessage, model } = prepared;
-
-      const response = await chat.sendMessage({
-        message: lastMessage.text.trim(),
-      });
+      let response: Awaited<ReturnType<typeof initial.chat.sendMessage>> | undefined;
+      let modelUsed = candidates[0].model;
+      for (let index = 0; index < candidates.length; index++) {
+        const prepared =
+          index === 0
+            ? initial
+            : prepareGeminiChat(ai, messages, mode, requestedLanguage, candidates[index]);
+        if ("error" in prepared) {
+          res.status(400).json({ error: prepared.error });
+          return;
+        }
+        try {
+          modelUsed = prepared.model;
+          response = await prepared.chat.sendMessage({
+            message: prepared.lastMessage.text.trim(),
+          });
+          break;
+        } catch (error) {
+          if (!isModelNotFoundError(error) || index === candidates.length - 1) {
+            throw error;
+          }
+        }
+      }
+      if (!response) throw new Error("No available Gemini chat model.");
 
       const replyText =
         response.text?.trim() ||
@@ -1831,7 +1892,7 @@ Return valid JSON only with this exact shape:
 
       res.json({
         reply: replyText,
-        modelUsed: model,
+        modelUsed,
         mode,
       });
     } catch (error: unknown) {
