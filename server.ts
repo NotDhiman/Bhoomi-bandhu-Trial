@@ -41,10 +41,16 @@ import {
 } from "./src/utils/serverSecurity.ts";
 import {
   createDbUser,
+  deleteChatSession,
   findUserByEmail,
+  getChatQuotaStatus,
+  getChatSessionWithMessages,
   hashPassword,
   initDatabase,
+  listChatSessions,
   recordAuditLog,
+  recordChatQuotaUsage,
+  saveChatTurn,
   toPublicDbAccount,
   updateDbUserPassword,
   updateDbUserProfileByAuth,
@@ -64,6 +70,56 @@ const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT) || 8080;
 const SESSION_SECRET =
   process.env.SESSION_SECRET || crypto.randomBytes(32).toString("hex");
+const PASSWORD_RESET_TTL_MS = 30 * 60 * 1000;
+
+function signPasswordResetToken(email: string, expiresAt: number, passwordHash: string) {
+  const payload = Buffer.from(
+    JSON.stringify({ email, expiresAt }),
+    "utf8"
+  ).toString("base64url");
+  const signature = crypto
+    .createHmac("sha256", SESSION_SECRET)
+    .update(`${payload}:${passwordHash}`)
+    .digest("hex");
+  return `${payload}.${signature}`;
+}
+
+function verifyPasswordResetToken(
+  token: string,
+  passwordHash: string
+): { email: string; expiresAt: number } | null {
+  const [payload, signature, extra] = token.split(".");
+  if (!payload || !signature || extra || !/^[a-f0-9]{64}$/i.test(signature)) {
+    return null;
+  }
+
+  const expected = crypto
+    .createHmac("sha256", SESSION_SECRET)
+    .update(`${payload}:${passwordHash}`)
+    .digest();
+  const provided = Buffer.from(signature, "hex");
+  if (provided.length !== expected.length || !crypto.timingSafeEqual(provided, expected)) {
+    return null;
+  }
+
+  try {
+    const decoded = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
+      email?: unknown;
+      expiresAt?: unknown;
+    };
+    if (
+      typeof decoded.email !== "string" ||
+      typeof decoded.expiresAt !== "number" ||
+      !Number.isSafeInteger(decoded.expiresAt) ||
+      decoded.expiresAt <= Date.now()
+    ) {
+      return null;
+    }
+    return { email: decoded.email, expiresAt: decoded.expiresAt };
+  } catch {
+    return null;
+  }
+}
 
 function describeWeatherCode(code: number): string {
   if (code === 0) return "Clear sky";
@@ -77,10 +133,12 @@ function describeWeatherCode(code: number): string {
 }
 
 const SYSTEM_INSTRUCTION = `You are BhoomiBandhu, a warm, practical assistant for Indian farmers.
-- Use simple English; understand Indian farm terms (Kharif, Rabi, Zaid, Mandi, KCC, PM-KISAN, PMFBY).
-- Never invent scheme amounts, dates, or URLs; advise checking official portals, CSC, or KVK.
+- Naturally understand and reply in Hinglish (Hindi written in English/Latin script), Hindi, or English matching the farmer's style, without asking them to simplify their words.
+- Answer ANY agriculture, crop, sowing season, soil, weather, pest/disease, mandi/storage, livestock, or farmer welfare/scheme question clearly.
+- Briefly and politely decline non-farming topics (coding, entertainment, general trivia) in 1 sentence to save tokens.
+- Never invent scheme amounts, dates, or URLs; advise verifying at official portals, CSC, or KVK.
 - Never diagnose medically; for distress, share Tele-MANAS (14416) and Kisan Call Centre (1800-180-1551).
-- Crop advice is suggestive, not guaranteed. Keep answers concise (<150 words) with short bullets.`;
+- Crop advice is suggestive, not guaranteed. Keep answers clear, structured, and practical.`;
 
 interface IncomingMessage {
   role: "user" | "model";
@@ -658,27 +716,141 @@ async function startServer() {
   });
 
   app.post("/api/auth/reset-password", limitAuth, async (req, res) => {
-    try {
-      const body = req.body as { email?: unknown };
-      const email =
-        typeof body?.email === "string"
-          ? body.email.trim().toLowerCase().slice(0, 160)
-          : "";
+    const uniformResponse = {
+      ok: true,
+      message:
+        "If an account exists for that email, password recovery instructions have been sent.",
+    };
+    const body = req.body as { email?: unknown };
+    const email =
+      typeof body?.email === "string"
+        ? body.email.trim().toLowerCase().slice(0, 160)
+        : "";
 
-      if (!email || !email.includes("@")) {
-        res.status(400).json({ error: "Please enter a valid email address." });
+    if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: "Please enter a valid email address." });
+      return;
+    }
+
+    try {
+      const account = await findUserByEmail(email);
+      if (
+        account &&
+        account.password_hash !== "GOOGLE_OAUTH_USER" &&
+        !(process.env.SMTP_HOST && process.env.SMTP_USER && process.env.SMTP_PASS)
+      ) {
+        console.error("Password reset email failed: SMTP configuration is incomplete.");
+      }
+      if (
+        account &&
+        account.password_hash !== "GOOGLE_OAUTH_USER" &&
+        process.env.SMTP_HOST &&
+        process.env.SMTP_USER &&
+        process.env.SMTP_PASS
+      ) {
+        const expiresAt = Date.now() + PASSWORD_RESET_TTL_MS;
+        const token = signPasswordResetToken(email, expiresAt, account.password_hash);
+        const configuredAppUrl = process.env.APP_URL?.trim();
+        const appUrl =
+          configuredAppUrl && configuredAppUrl !== "MY_APP_URL"
+            ? configuredAppUrl
+            : "https://bhoomi-bandhu.onrender.com";
+        const resetUrl = new URL("/auth", appUrl);
+        resetUrl.searchParams.set("resetToken", token);
+
+        const port = Number(process.env.SMTP_PORT) || 587;
+        const transporter = nodemailer.createTransport({
+          host: process.env.SMTP_HOST,
+          port,
+          secure: port === 465,
+          auth: {
+            user: process.env.SMTP_USER,
+            pass: process.env.SMTP_PASS,
+          },
+        });
+        await transporter.sendMail({
+          from: process.env.SMTP_FROM || `BhoomiBandhu <${process.env.SMTP_USER}>`,
+          to: account.email,
+          subject: "Reset your BhoomiBandhu password",
+          text: [
+            "We received a request to reset your BhoomiBandhu password.",
+            "",
+            `Use this link within 30 minutes: ${resetUrl.toString()}`,
+            "",
+            "If you did not request this, you can ignore this email.",
+          ].join("\n"),
+        });
+      }
+    } catch (error) {
+      console.error("Password reset email failed:", error);
+    }
+
+    // Always use the same response so the endpoint does not reveal whether an account exists.
+    res.status(200).json(uniformResponse);
+  });
+
+  app.post("/api/auth/confirm-reset-password", limitAuth, async (req, res) => {
+    try {
+      const body = req.body as {
+        resetToken?: unknown;
+        newPassword?: unknown;
+      };
+      const resetToken =
+        typeof body?.resetToken === "string" ? body.resetToken.trim() : "";
+      const newPassword =
+        typeof body?.newPassword === "string" ? body.newPassword : "";
+
+      if (!resetToken || newPassword.length < 6 || newPassword.length > 128) {
+        res.status(400).json({
+          error: "A valid reset link and password (6-128 characters) are required.",
+        });
         return;
       }
 
-      await findUserByEmail(email).catch(() => null);
+      const [encodedPayload] = resetToken.split(".");
+      let email = "";
+      try {
+        const payload = JSON.parse(
+          Buffer.from(encodedPayload || "", "base64url").toString("utf8")
+        ) as { email?: unknown };
+        email = typeof payload.email === "string" ? payload.email : "";
+      } catch {
+        email = "";
+      }
+      if (!email || email.length > 160) {
+        res.status(400).json({ error: "This password reset link is invalid or expired." });
+        return;
+      }
 
-      res.json({
-        ok: true,
-        message:
-          "If an account exists for that email, password recovery instructions have been sent.",
+      const account = await findUserByEmail(email);
+      if (
+        !account ||
+        account.password_hash === "GOOGLE_OAUTH_USER" ||
+        account.email === ADMIN_BOOTSTRAP_EMAIL ||
+        !verifyPasswordResetToken(resetToken, account.password_hash)
+      ) {
+        res.status(400).json({ error: "This password reset link is invalid or expired." });
+        return;
+      }
+
+      const passwordHash = await hashPassword(newPassword);
+      const updated = await updateDbUserPassword(account.email, passwordHash);
+      if (!updated) {
+        res.status(400).json({ error: "This password reset link is invalid or expired." });
+        return;
+      }
+
+      await recordAuditLog({
+        userId: updated.id,
+        email: updated.email,
+        eventType: "password_reset",
+        ipAddress: req.ip,
+        details: "Password reset by email token",
       });
-    } catch {
-      res.status(500).json({ error: "Unable to process password reset right now." });
+      res.json({ ok: true, message: "Your password has been reset. Please sign in." });
+    } catch (error) {
+      console.error("Password reset confirmation failed:", error);
+      res.status(500).json({ error: "Unable to reset the password right now." });
     }
   });
 
@@ -1272,7 +1444,12 @@ async function startServer() {
         phosphorus?: unknown;
         potassium?: unknown;
         ph?: unknown;
+        language?: unknown;
       };
+      const requestedLanguage =
+        typeof body?.language === "string" && body.language.trim()
+          ? stripHtmlAngleBrackets(body.language, 40)
+          : "English";
 
       const locationName =
         typeof body?.locationName === "string" && body.locationName.trim()
@@ -1355,10 +1532,16 @@ async function startServer() {
       }
 
       try {
+        const langDirective =
+          requestedLanguage.toLowerCase() === "english"
+            ? "Write all text fields in clear everyday English."
+            : `Write 100% of all text fields ("reason", "sowingWindow", "careTip", "disclaimer", and crop names if appropriate with English name in parentheses) strictly in ${requestedLanguage} using its natural script.`;
+
         const prompt = `You are an expert Indian agronomist. Recommend the top 4 most suitable crops for:
 Location: ${locationName}${admin1 ? `, ${admin1}` : ""}, India
 Live Weather: ${temperatureC}°C, ${humidityPct}% humidity, ${rainfallMm}mm estimated 30-day rainfall (${weatherSummary})
 Soil: ${soilType}, N=${nitrogen} kg/ha, P=${phosphorus} kg/ha, K=${potassium} kg/ha, pH=${ph.toFixed(1)}
+Response Language: ${langDirective}
 
 Return valid JSON only with this exact shape:
 {
@@ -1559,17 +1742,20 @@ Return valid JSON only with this exact shape:
       return {
         model: "gemini-3.1-flash-lite",
         thinkingLevel: ThinkingLevel.MINIMAL,
+        maxOutputTokens: 1200,
       };
     }
     if (mode === "deep") {
       return {
         model: "gemini-4-hydrogen",
         thinkingLevel: ThinkingLevel.HIGH,
+        maxOutputTokens: 2500,
       };
     }
     return {
       model: "gemini-3.8-flash",
       thinkingLevel: ThinkingLevel.LOW,
+      maxOutputTokens: 1800,
     };
   }
 
@@ -1577,8 +1763,8 @@ Return valid JSON only with this exact shape:
     const primary = resolveChatModelConfig(mode);
     const candidates = [
       primary,
-      { model: "gemini-3.8-flash", thinkingLevel: ThinkingLevel.LOW },
-      { model: "gemini-3.5-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL },
+      { model: "gemini-3.8-flash", thinkingLevel: ThinkingLevel.LOW, maxOutputTokens: primary.maxOutputTokens },
+      { model: "gemini-3.1-flash-lite", thinkingLevel: ThinkingLevel.MINIMAL, maxOutputTokens: primary.maxOutputTokens },
     ];
     return candidates.filter(
       (candidate, index) =>
@@ -1712,7 +1898,11 @@ Return valid JSON only with this exact shape:
     requestedLanguage: string,
     modelConfig = resolveChatModelConfig(mode)
   ) {
-    const sanitized = normalizeGeminiTurns(messages.slice(-6));
+    const filtered = messages.filter(
+      (m, idx) =>
+        !(idx === 0 && m.role === "model" && m.text.trim().startsWith("Namaste! I am BhoomiBandhu"))
+    );
+    const sanitized = normalizeGeminiTurns(filtered.slice(-6));
     if (sanitized.length === 0) {
       return { error: "Please enter a message before sending." };
     }
@@ -1726,18 +1916,18 @@ Return valid JSON only with this exact shape:
       parts: [{ text: m.text.trim() }],
     }));
 
-    const { model, thinkingLevel } = modelConfig;
+    const { model, thinkingLevel, maxOutputTokens } = modelConfig;
     const languageHint =
       requestedLanguage.toLowerCase() === "english"
-        ? ""
-        : `\nRespond in ${requestedLanguage}.`;
+        ? "\n- Respond in clear English (or Hinglish if the farmer writes in Hinglish)."
+        : `\n- IMPORTANT: You MUST write 100% of your response strictly in ${requestedLanguage} using its natural script (e.g. Devanagari for Hindi/Marathi, Gurmukhi for Punjabi, etc.), translating all crop advice, explanations, and scheme details dynamically.`;
 
     const chat = ai.chats.create({
       model,
       history,
       config: {
         systemInstruction: `${SYSTEM_INSTRUCTION}${languageHint}`,
-        maxOutputTokens: 400,
+        maxOutputTokens,
         thinkingConfig: {
           thinkingLevel,
         },
@@ -1747,8 +1937,102 @@ Return valid JSON only with this exact shape:
     return { chat, lastMessage, model };
   }
 
+  app.get("/api/chat/quota", requireAuth, async (req, res) => {
+    try {
+      const authUser = (req as AuthenticatedRequest).user;
+      if (!authUser?.uid) {
+        res.status(401).json({ error: "Authentication required." });
+        return;
+      }
+      const quota = await getChatQuotaStatus(authUser.uid);
+      res.json({
+        limit: quota.limit,
+        remaining: quota.remaining,
+        resetAt: quota.resetAt,
+      });
+    } catch (error) {
+      console.error("Chat quota fetch error:", error);
+      res.status(500).json({ error: "Unable to check chat quota." });
+    }
+  });
+
+  app.get("/api/chat/sessions", requireAuth, limitApi, async (req, res) => {
+    try {
+      const authUser = (req as AuthenticatedRequest).user;
+      if (!authUser?.uid) {
+        res.status(401).json({ error: "Authentication required." });
+        return;
+      }
+      const sessions = await listChatSessions(authUser.uid);
+      res.json({ sessions });
+    } catch (error) {
+      console.error("List chat sessions error:", error);
+      res.status(500).json({ error: "Unable to load chat history." });
+    }
+  });
+
+  app.get("/api/chat/sessions/:sessionId", requireAuth, limitApi, async (req, res) => {
+    try {
+      const authUser = (req as AuthenticatedRequest).user;
+      if (!authUser?.uid) {
+        res.status(401).json({ error: "Authentication required." });
+        return;
+      }
+      const sessionId = String(req.params.sessionId || "").trim();
+      const result = await getChatSessionWithMessages(authUser.uid, sessionId);
+      if (!result) {
+        res.status(404).json({ error: "Chat session not found." });
+        return;
+      }
+      res.json(result);
+    } catch (error) {
+      console.error("Load chat session error:", error);
+      res.status(500).json({ error: "Unable to load chat session." });
+    }
+  });
+
+  app.delete("/api/chat/sessions/:sessionId", requireAuth, limitApi, async (req, res) => {
+    try {
+      const authUser = (req as AuthenticatedRequest).user;
+      if (!authUser?.uid) {
+        res.status(401).json({ error: "Authentication required." });
+        return;
+      }
+      const sessionId = String(req.params.sessionId || "").trim();
+      const deleted = await deleteChatSession(authUser.uid, sessionId);
+      if (!deleted) {
+        res.status(404).json({ error: "Chat session not found." });
+        return;
+      }
+      res.json({ ok: true });
+    } catch (error) {
+      console.error("Delete chat session error:", error);
+      res.status(500).json({ error: "Unable to delete chat session." });
+    }
+  });
+
   app.post("/api/chat/stream", requireAuth, limitAi, limitDailyAi, async (req, res) => {
     try {
+      const authUser = (req as AuthenticatedRequest).user;
+      if (!authUser?.uid) {
+        res.status(401).json({ error: "Authentication required." });
+        return;
+      }
+      const quotaBefore = await getChatQuotaStatus(authUser.uid);
+      if (quotaBefore.remaining <= 0) {
+        res.status(429).json({
+          code: "CHAT_QUOTA_EXCEEDED",
+          limit: quotaBefore.limit,
+          remaining: 0,
+          resetAt: quotaBefore.resetAt,
+          message:
+            "You reached today's limit. Your 7-question limit will reset after 5 hours.",
+          error:
+            "You reached today's limit. Your 7-question limit will reset after 5 hours.",
+        });
+        return;
+      }
+
       const ai = getGeminiClient();
       if (!ai) {
         res.status(503).json({
@@ -1810,6 +2094,7 @@ Return valid JSON only with this exact shape:
         }
       }
 
+      let quotaAfter = quotaBefore;
       if (!fullText.trim()) {
         res.write(
           `data: ${JSON.stringify({
@@ -1817,10 +2102,21 @@ Return valid JSON only with this exact shape:
               "I could not generate a response right now. Please try asking again in simpler words.",
           })}\n\n`
         );
+      } else {
+        quotaAfter = await recordChatQuotaUsage(authUser.uid);
       }
 
       res.write(
-        `data: ${JSON.stringify({ done: true, modelUsed, mode })}\n\n`
+        `data: ${JSON.stringify({
+          done: true,
+          modelUsed,
+          mode,
+          quota: {
+            limit: quotaAfter.limit,
+            remaining: quotaAfter.remaining,
+            resetAt: quotaAfter.resetAt,
+          },
+        })}\n\n`
       );
       res.end();
     } catch (error: unknown) {
@@ -1838,6 +2134,26 @@ Return valid JSON only with this exact shape:
 
   app.post("/api/chat", requireAuth, limitAi, limitDailyAi, async (req, res) => {
     try {
+      const authUser = (req as AuthenticatedRequest).user;
+      if (!authUser?.uid) {
+        res.status(401).json({ error: "Authentication required." });
+        return;
+      }
+      const quotaBefore = await getChatQuotaStatus(authUser.uid);
+      if (quotaBefore.remaining <= 0) {
+        res.status(429).json({
+          code: "CHAT_QUOTA_EXCEEDED",
+          limit: quotaBefore.limit,
+          remaining: 0,
+          resetAt: quotaBefore.resetAt,
+          message:
+            "You reached today's limit. Your 7-question limit will reset after 5 hours.",
+          error:
+            "You reached today's limit. Your 7-question limit will reset after 5 hours.",
+        });
+        return;
+      }
+
       const ai = getGeminiClient();
       if (!ai) {
         res.status(503).json({
@@ -1861,7 +2177,8 @@ Return valid JSON only with this exact shape:
         return;
       }
 
-      let response: Awaited<ReturnType<typeof initial.chat.sendMessage>> | undefined;
+      let replyText = "";
+      let lastError: unknown = null;
       let modelUsed = candidates[0].model;
       for (let index = 0; index < candidates.length; index++) {
         const prepared =
@@ -1874,26 +2191,57 @@ Return valid JSON only with this exact shape:
         }
         try {
           modelUsed = prepared.model;
-          response = await prepared.chat.sendMessage({
+          const response = await prepared.chat.sendMessage({
             message: prepared.lastMessage.text.trim(),
           });
-          break;
+          const candidateText = response.text?.trim() || "";
+          if (candidateText) {
+            replyText = candidateText;
+            break;
+          }
+          console.error(
+            `[chat] Model ${prepared.model} returned empty response.text; retrying fallback.`
+          );
         } catch (error) {
-          if (!isModelNotFoundError(error) || index === candidates.length - 1) {
+          lastError = error;
+          console.error(`[chat] Model ${prepared.model} failed:`, error);
+          if (index === candidates.length - 1) {
             throw error;
           }
         }
       }
-      if (!response) throw new Error("No available Gemini chat model.");
+      if (!replyText) {
+        if (lastError) throw lastError;
+        res.status(502).json({
+          error:
+            "BhoomiBandhu AI could not complete this response right now. Please try again in a moment.",
+        });
+        return;
+      }
 
-      const replyText =
-        response.text?.trim() ||
-        "I could not generate a response right now. Please try asking again in simpler words.";
+      const quotaAfter = await recordChatQuotaUsage(authUser.uid);
+      const rawSessionId =
+        typeof (req.body as { sessionId?: unknown })?.sessionId === "string"
+          ? (req.body as { sessionId: string }).sessionId.trim()
+          : null;
+      const savedSessionId = await saveChatTurn({
+        userId: authUser.uid,
+        sessionId: rawSessionId,
+        titleSeed: initial.lastMessage.text,
+        userText: initial.lastMessage.text,
+        modelText: replyText,
+      });
 
       res.json({
         reply: replyText,
+        sessionId: savedSessionId,
         modelUsed,
         mode,
+        quota: {
+          limit: quotaAfter.limit,
+          remaining: quotaAfter.remaining,
+          resetAt: quotaAfter.resetAt,
+        },
       });
     } catch (error: unknown) {
       console.error("Gemini chat error:", error);

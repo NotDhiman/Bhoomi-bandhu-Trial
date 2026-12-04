@@ -233,4 +233,12 @@ export const kn: TranslationDictionary = {
   "profile.cropsLabel": "ಪ್ರಮುಖ ಬೆಳೆಗಳು",
   "profile.saveBtn": "ಪ್ರೊಫೈಲ್ ಉಳಿಸಿ",
   "profile.savingBtn": "ಉಳಿಸಲಾಗುತ್ತಿದೆ...",
+  "chat.history": "ಇತಿಹಾಸ",
+  "chat.newChat": "ಹೊಸ ಚಾಟ್",
+  "chat.thinking": "ಯೋಚಿಸುತ್ತಿದ್ದೇನೆ...",
+  "chat.noHistory": "ಇನ್ನೂ ಯಾವುದೇ ಉಳಿಸಿದ ಸಂಭಾಷಣೆಗಳಿಲ್ಲ.",
+  "chat.chip1": "ಕಪ್ಪು ಮಣ್ಣಿನ ಬೆಳೆಗಳು",
+  "chat.chip2": "PM-KISAN ಅರ್ಹತೆ",
+  "chat.chip3": "PMFBY ಬೆಳೆ ವಿಮೆ",
+  "chat.chip4": "ಗೋಧಿ ಸಂಗ್ರಹಣೆ ಸಲಹೆಗಳು",
 };

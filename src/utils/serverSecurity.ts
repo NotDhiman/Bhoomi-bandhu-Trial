@@ -299,8 +299,13 @@ export function validateChatPayload(body: unknown): {
   const rawMode = raw.mode;
   const normalizedMode = typeof rawMode === "string" ? rawMode.trim().toLowerCase() : "";
   const mode: "fast" | "balanced" | "deep" =
-    normalizedMode === "fast" || normalizedMode === "deep" || normalizedMode === "balanced"
-      ? normalizedMode
+    normalizedMode === "fast"
+      ? "fast"
+      : normalizedMode === "deep" ||
+        normalizedMode === "deep thinking" ||
+        normalizedMode === "deep-thinking" ||
+        normalizedMode === "deep_thinking"
+      ? "deep"
       : "balanced";
 
   const rawLang = typeof raw.language === "string" ? raw.language.trim() : "";

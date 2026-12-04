@@ -234,4 +234,12 @@ export const en: TranslationDictionary = {
   "profile.cropsLabel": "Primary Crops (comma separated)",
   "profile.saveBtn": "Save Profile",
   "profile.savingBtn": "Saving...",
+  "chat.history": "History",
+  "chat.newChat": "New Chat",
+  "chat.thinking": "Thinking...",
+  "chat.noHistory": "No saved conversations yet. Ask your first farming question!",
+  "chat.chip1": "Black cotton soil crops",
+  "chat.chip2": "PM-KISAN eligibility",
+  "chat.chip3": "PMFBY crop insurance",
+  "chat.chip4": "Wheat storage tips",
 };

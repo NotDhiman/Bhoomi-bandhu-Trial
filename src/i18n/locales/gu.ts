@@ -233,4 +233,12 @@ export const gu: TranslationDictionary = {
   "profile.cropsLabel": "મુખ્ય પાક",
   "profile.saveBtn": "પ્રોફાઇલ સાચવો",
   "profile.savingBtn": "સાચવી રહ્યું છે...",
+  "chat.history": "ઇતિહાસ",
+  "chat.newChat": "નવી ચેટ",
+  "chat.thinking": "વિચારી રહ્યો છું...",
+  "chat.noHistory": "હજુ સુધી કોઈ સાચવેલી વાતચીત નથી.",
+  "chat.chip1": "કાળી જમીનના પાક",
+  "chat.chip2": "PM-KISAN પાત્રતા",
+  "chat.chip3": "PMFBY પાક વીમો",
+  "chat.chip4": "ઘઉં સંગ્રહ ટિપ્સ",
 };

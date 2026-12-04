@@ -233,4 +233,12 @@ export const ta: TranslationDictionary = {
   "profile.cropsLabel": "முதன்மைப் பயிர்கள்",
   "profile.saveBtn": "சுயவிவரத்தைச் சேமி",
   "profile.savingBtn": "சேமிக்கிறது...",
+  "chat.history": "வரலாறு",
+  "chat.newChat": "புதிய உரையாடல்",
+  "chat.thinking": "சிந்திக்கிறேன்...",
+  "chat.noHistory": "சேமித்த உரையாடல்கள் இன்னும் இல்லை.",
+  "chat.chip1": "கரிசல் மண் பயிர்கள்",
+  "chat.chip2": "PM-KISAN தகுதி",
+  "chat.chip3": "PMFBY பயிர் காப்பீடு",
+  "chat.chip4": "கோதுமை சேமிப்பு குறிப்புகள்",
 };

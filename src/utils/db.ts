@@ -122,7 +122,49 @@ export async function initDatabase(): Promise<boolean> {
         created_at TIMESTAMPTZ DEFAULT NOW()
       )
     `;
-    console.log("[db] Neon PostgreSQL connected & users + audit_logs tables ready.");
+    await sql`
+      CREATE TABLE IF NOT EXISTS chat_quota_logs (
+        id SERIAL PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `;
+    await sql`
+      CREATE INDEX IF NOT EXISTS idx_chat_quota_logs_user_created
+      ON chat_quota_logs (user_id, created_at)
+    `;
+    await sql`
+      CREATE TABLE IF NOT EXISTS chat_sessions (
+        id TEXT PRIMARY KEY,
+        user_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `;
+    await sql`
+      CREATE INDEX IF NOT EXISTS idx_chat_sessions_user_updated
+      ON chat_sessions (user_id, updated_at DESC)
+    `;
+    await sql`
+      CREATE TABLE IF NOT EXISTS chat_messages (
+        id SERIAL PRIMARY KEY,
+        session_id TEXT NOT NULL REFERENCES chat_sessions(id) ON DELETE CASCADE,
+        user_id TEXT NOT NULL,
+        role TEXT NOT NULL,
+        text TEXT NOT NULL,
+        created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+      )
+    `;
+    await sql`
+      CREATE INDEX IF NOT EXISTS idx_chat_messages_session_created
+      ON chat_messages (session_id, created_at ASC)
+    `;
+    await sql`
+      CREATE INDEX IF NOT EXISTS idx_chat_messages_user_id
+      ON chat_messages (user_id)
+    `;
+    console.log("[db] Neon PostgreSQL connected & users + audit_logs + chat tables ready.");
     return true;
   })().catch((err) => {
     initializedPromise = null;
@@ -363,6 +405,236 @@ export async function updateDbUserProfile(
   }
 ): Promise<DbUserRow | null> {
   return updateDbUserProfileByAuth({ email }, updates);
+}
+
+export const CHAT_QUOTA_LIMIT = 7;
+export const CHAT_QUOTA_WINDOW_MS = 5 * 60 * 60 * 1000;
+
+export interface ChatQuotaStatus {
+  limit: number;
+  used: number;
+  remaining: number;
+  resetAt: string | null;
+}
+
+export async function getChatQuotaStatus(
+  userId: string
+): Promise<ChatQuotaStatus> {
+  const sql = getSql();
+  if (!sql || !userId.trim()) {
+    return { limit: CHAT_QUOTA_LIMIT, used: 0, remaining: CHAT_QUOTA_LIMIT, resetAt: null };
+  }
+  await initDatabase();
+  const rows = await sql<{ created_at: Date | string }[]>`
+    SELECT created_at
+    FROM chat_quota_logs
+    WHERE user_id = ${userId.trim()}
+      AND created_at >= NOW() - INTERVAL '5 hours'
+    ORDER BY created_at ASC
+  `;
+  const used = rows.length;
+  const remaining = Math.max(0, CHAT_QUOTA_LIMIT - used);
+  const resetAt =
+    used >= CHAT_QUOTA_LIMIT && rows[0]?.created_at
+      ? new Date(new Date(rows[0].created_at).getTime() + CHAT_QUOTA_WINDOW_MS).toISOString()
+      : rows[0]?.created_at
+      ? new Date(new Date(rows[0].created_at).getTime() + CHAT_QUOTA_WINDOW_MS).toISOString()
+      : null;
+
+  return {
+    limit: CHAT_QUOTA_LIMIT,
+    used,
+    remaining,
+    resetAt,
+  };
+}
+
+export async function recordChatQuotaUsage(
+  userId: string
+): Promise<ChatQuotaStatus> {
+  const sql = getSql();
+  if (!sql || !userId.trim()) {
+    return { limit: CHAT_QUOTA_LIMIT, used: 0, remaining: CHAT_QUOTA_LIMIT, resetAt: null };
+  }
+  await initDatabase();
+  await sql`
+    INSERT INTO chat_quota_logs (user_id)
+    VALUES (${userId.trim()})
+  `;
+  return getChatQuotaStatus(userId);
+}
+
+export interface DbChatSession {
+  id: string;
+  userId: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface DbChatMessage {
+  id: number;
+  sessionId: string;
+  role: "user" | "model";
+  text: string;
+  createdAt: string;
+}
+
+export async function listChatSessions(
+  userId: string
+): Promise<DbChatSession[]> {
+  const sql = getSql();
+  if (!sql || !userId.trim()) return [];
+  await initDatabase();
+  const rows = await sql<
+    Array<{
+      id: string;
+      user_id: string;
+      title: string;
+      created_at: Date | string;
+      updated_at: Date | string;
+    }>
+  >`
+    SELECT id, user_id, title, created_at, updated_at
+    FROM chat_sessions
+    WHERE user_id = ${userId.trim()}
+    ORDER BY updated_at DESC
+    LIMIT 50
+  `;
+  return rows.map((r) => ({
+    id: r.id,
+    userId: r.user_id,
+    title: r.title,
+    createdAt: new Date(r.created_at).toISOString(),
+    updatedAt: new Date(r.updated_at).toISOString(),
+  }));
+}
+
+export async function getChatSessionWithMessages(
+  userId: string,
+  sessionId: string
+): Promise<{ session: DbChatSession; messages: DbChatMessage[] } | null> {
+  const sql = getSql();
+  if (!sql || !userId.trim() || !sessionId.trim()) return null;
+  await initDatabase();
+
+  const sessionRows = await sql<
+    Array<{
+      id: string;
+      user_id: string;
+      title: string;
+      created_at: Date | string;
+      updated_at: Date | string;
+    }>
+  >`
+    SELECT id, user_id, title, created_at, updated_at
+    FROM chat_sessions
+    WHERE id = ${sessionId.trim()} AND user_id = ${userId.trim()}
+    LIMIT 1
+  `;
+  const s = sessionRows[0];
+  if (!s) return null;
+
+  const msgRows = await sql<
+    Array<{
+      id: number;
+      session_id: string;
+      role: string;
+      text: string;
+      created_at: Date | string;
+    }>
+  >`
+    SELECT id, session_id, role, text, created_at
+    FROM chat_messages
+    WHERE session_id = ${s.id} AND user_id = ${userId.trim()}
+    ORDER BY created_at ASC, id ASC
+    LIMIT 200
+  `;
+
+  return {
+    session: {
+      id: s.id,
+      userId: s.user_id,
+      title: s.title,
+      createdAt: new Date(s.created_at).toISOString(),
+      updatedAt: new Date(s.updated_at).toISOString(),
+    },
+    messages: msgRows.map((m) => ({
+      id: m.id,
+      sessionId: m.session_id,
+      role: m.role === "user" ? "user" : "model",
+      text: m.text,
+      createdAt: new Date(m.created_at).toISOString(),
+    })),
+  };
+}
+
+export async function deleteChatSession(
+  userId: string,
+  sessionId: string
+): Promise<boolean> {
+  const sql = getSql();
+  if (!sql || !userId.trim() || !sessionId.trim()) return false;
+  await initDatabase();
+  const deleted = await sql<Array<{ id: string }>>`
+    DELETE FROM chat_sessions
+    WHERE id = ${sessionId.trim()} AND user_id = ${userId.trim()}
+    RETURNING id
+  `;
+  return deleted.length > 0;
+}
+
+export async function saveChatTurn(input: {
+  userId: string;
+  sessionId?: string | null;
+  titleSeed: string;
+  userText: string;
+  modelText: string;
+}): Promise<string> {
+  const sql = getSql();
+  const cleanUserId = input.userId.trim();
+  const candidateId = input.sessionId?.trim();
+  const fallbackId = `chat_${Date.now()}_${crypto.randomBytes(4).toString("hex")}`;
+  if (!sql || !cleanUserId) {
+    return candidateId || fallbackId;
+  }
+  await initDatabase();
+
+  let activeSessionId = "";
+  if (candidateId && /^[a-zA-Z0-9_-]{3,100}$/.test(candidateId)) {
+    const existing = await sql<Array<{ id: string }>>`
+      SELECT id
+      FROM chat_sessions
+      WHERE id = ${candidateId} AND user_id = ${cleanUserId}
+      LIMIT 1
+    `;
+    if (existing[0]?.id) {
+      activeSessionId = existing[0].id;
+      await sql`
+        UPDATE chat_sessions
+        SET updated_at = NOW()
+        WHERE id = ${activeSessionId} AND user_id = ${cleanUserId}
+      `;
+    }
+  }
+
+  if (!activeSessionId) {
+    activeSessionId = fallbackId;
+    const cleanTitle = input.titleSeed.trim().slice(0, 80) || "Farm Conversation";
+    await sql`
+      INSERT INTO chat_sessions (id, user_id, title)
+      VALUES (${activeSessionId}, ${cleanUserId}, ${cleanTitle})
+    `;
+  }
+
+  await sql`
+    INSERT INTO chat_messages (session_id, user_id, role, text)
+    VALUES
+      (${activeSessionId}, ${cleanUserId}, ${"user"}, ${input.userText}),
+      (${activeSessionId}, ${cleanUserId}, ${"model"}, ${input.modelText})
+  `;
+
+  return activeSessionId;
 }
 
 export function toPublicDbAccount(row: DbUserRow) {

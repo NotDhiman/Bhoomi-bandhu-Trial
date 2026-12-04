@@ -84,8 +84,11 @@ export function AuthPage() {
 
   const urlMode =
     searchParams.get("mode") === "register" ? "register" : "login";
+  const resetToken = searchParams.get("resetToken") || "";
   const isRedirected = searchParams.get("redirect") === "1";
-  const [mode, setMode] = useState<"login" | "register" | "forgot">(urlMode);
+  const [mode, setMode] = useState<"login" | "register" | "forgot" | "reset">(
+    resetToken ? "reset" : urlMode
+  );
   const [role, setRole] = useState<PublicSignupRole>("farmer");
   const [name, setName] = useState("");
   const [stateRegion, setStateRegion] = useState("");
@@ -100,8 +103,10 @@ export function AuthPage() {
   const [infoMessage, setInfoMessage] = useState("");
 
   useEffect(() => {
-    setMode((prev) => (prev === "forgot" ? prev : urlMode));
-  }, [urlMode]);
+    setMode((prev) =>
+      resetToken ? "reset" : prev === "forgot" ? prev : urlMode
+    );
+  }, [urlMode, resetToken]);
 
   useEffect(() => {
     if (user && profile) {
@@ -153,12 +158,11 @@ export function AuthPage() {
     setError("");
     setInfoMessage("");
 
-    if (!email.trim() || !email.includes("@")) {
-      setError("Please enter a valid email address.");
-      return;
-    }
-
     if (mode === "forgot") {
+      if (!email.trim() || !email.includes("@")) {
+        setError("Please enter a valid email address.");
+        return;
+      }
       setLoading(true);
       try {
         await resetPassword(email);
@@ -170,6 +174,51 @@ export function AuthPage() {
       } finally {
         setLoading(false);
       }
+      return;
+    }
+
+    if (mode === "reset") {
+      if (!resetToken) {
+        setError("This password reset link is invalid or expired.");
+        return;
+      }
+      if (password.length < 6) {
+        setError("Password must be at least 6 characters long.");
+        return;
+      }
+      if (password !== confirmPassword) {
+        setError("Passwords do not match. Please re-type carefully.");
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const response = await fetch("/api/auth/confirm-reset-password", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ resetToken, newPassword: password }),
+        });
+        const result = (await response.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        if (!response.ok) {
+          throw new Error(result.error || "Unable to reset the password.");
+        }
+        setPassword("");
+        setConfirmPassword("");
+        setMode("login");
+        setSearchParams({ mode: "login" }, { replace: true });
+        setInfoMessage("Your password has been reset. Please sign in.");
+      } catch (err) {
+        setError(formatAuthError(err));
+      } finally {
+        setLoading(false);
+      }
+      return;
+    }
+
+    if (!email.trim() || !email.includes("@")) {
+      setError("Please enter a valid email address.");
       return;
     }
 
@@ -281,6 +330,8 @@ export function AuthPage() {
                   ? t("auth.welcomeBack")
                   : mode === "register"
                   ? t("auth.createAccount")
+                  : mode === "reset"
+                  ? "Choose a new password"
                   : t("auth.resetPassword")}
               </h1>
               <p className="text-sm text-[#4A5A4F] mt-1 mb-5">
@@ -288,6 +339,8 @@ export function AuthPage() {
                   ? t("auth.loginSubtitle")
                   : mode === "register"
                   ? t("auth.registerSubtitle")
+                  : mode === "reset"
+                  ? "Choose a new password for your account."
                   : t("auth.forgotSubtitle")}
               </p>
 
@@ -457,22 +510,24 @@ export function AuthPage() {
                   </>
                 )}
 
-                <div>
-                  <label
-                    htmlFor="auth-email"
-                    className="block text-sm font-medium text-[#1B2A20] mb-1.5"
-                  >
-                    {t("auth.emailAddress")}
-                  </label>
-                  <input
-                    id="auth-email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="name@example.com"
-                    className="w-full h-11 px-4 rounded-xl bg-white border border-[#1B4332]/20 text-base focus:outline-none focus:ring-2 focus:ring-[#1B4332]/30"
-                  />
-                </div>
+                {mode !== "reset" && (
+                  <div>
+                    <label
+                      htmlFor="auth-email"
+                      className="block text-sm font-medium text-[#1B2A20] mb-1.5"
+                    >
+                      {t("auth.emailAddress")}
+                    </label>
+                    <input
+                      id="auth-email"
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="name@example.com"
+                      className="w-full h-11 px-4 rounded-xl bg-white border border-[#1B4332]/20 text-base focus:outline-none focus:ring-2 focus:ring-[#1B4332]/30"
+                    />
+                  </div>
+                )}
 
                 {mode !== "forgot" && (
                   <div>
@@ -481,7 +536,7 @@ export function AuthPage() {
                         htmlFor="auth-password"
                         className="block text-sm font-medium text-[#1B2A20]"
                       >
-                        {t("auth.password")}
+                        {mode === "reset" ? "New password" : t("auth.password")}
                       </label>
                       {mode === "login" && (
                         <button
@@ -524,13 +579,13 @@ export function AuthPage() {
                   </div>
                 )}
 
-                {mode === "register" && (
+                {(mode === "register" || mode === "reset") && (
                   <div>
                     <label
                       htmlFor="auth-confirm-password"
                       className="block text-sm font-medium text-[#1B2A20] mb-1.5"
                     >
-                      {t("auth.confirmPassword")}
+                      {mode === "reset" ? "Confirm new password" : t("auth.confirmPassword")}
                     </label>
                     <input
                       id="auth-confirm-password"
@@ -571,6 +626,10 @@ export function AuthPage() {
                           : t("auth.createAccount")}
                       </span>
                     </>
+                  ) : mode === "reset" ? (
+                    <span>
+                      {loading ? "Resetting password…" : "Set new password"}
+                    </span>
                   ) : (
                     <span>
                       {loading

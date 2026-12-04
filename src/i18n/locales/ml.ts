@@ -233,4 +233,12 @@ export const ml: TranslationDictionary = {
   "profile.cropsLabel": "പ്രധാന വിളകൾ",
   "profile.saveBtn": "പ്രൊഫൈൽ സേവ് ചെയ്യുക",
   "profile.savingBtn": "സേവ് ചെയ്യുന്നു...",
+  "chat.history": "ചരിത്രം",
+  "chat.newChat": "പുതിയ ചാറ്റ്",
+  "chat.thinking": "ചിന്തിക്കുന്നു...",
+  "chat.noHistory": "സേവ് ചെയ്ത സംഭാഷണങ്ങളൊന്നും ഇതുവരെയില്ല.",
+  "chat.chip1": "കറുത്ത മണ്ണിലെ വിളകൾ",
+  "chat.chip2": "PM-KISAN യോഗ്യത",
+  "chat.chip3": "PMFBY വിള ഇൻഷുറൻസ്",
+  "chat.chip4": "ഗോതമ്പ് സംഭരണ ടിപ്പുകൾ",
 };

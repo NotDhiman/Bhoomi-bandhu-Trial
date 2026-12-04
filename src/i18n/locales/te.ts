@@ -233,4 +233,12 @@ export const te: TranslationDictionary = {
   "profile.cropsLabel": "ప్రధాన పంటలు",
   "profile.saveBtn": "ప్రొఫైల్ సేవ్ చేయండి",
   "profile.savingBtn": "సేవ్ అవుతోంది...",
+  "chat.history": "చరిత్ర",
+  "chat.newChat": "కొత్త చాట్",
+  "chat.thinking": "ఆలోచిస్తున్నాను...",
+  "chat.noHistory": "ఇంకా సేవ్ చేసిన సంభాಷణలు లేవు.",
+  "chat.chip1": "నల్ల నేల పంటలు",
+  "chat.chip2": "PM-KISAN అర్హత",
+  "chat.chip3": "PMFBY పంట బీమా",
+  "chat.chip4": "గోధుమ నిల్వ చిట్కాలు",
 };

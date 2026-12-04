@@ -233,4 +233,12 @@ export const bn: TranslationDictionary = {
   "profile.cropsLabel": "প্রধান ফসল",
   "profile.saveBtn": "প্রোফাইল সংরক্ষণ করুন",
   "profile.savingBtn": "সংরক্ষণ করা হচ্ছে...",
+  "chat.history": "ইতিহাস",
+  "chat.newChat": "নতুন চ্যাট",
+  "chat.thinking": "ভাবছি...",
+  "chat.noHistory": "এখনো কোনো সংরক্ষিত কথোপকথন নেই।",
+  "chat.chip1": "কালো মাটির ফসল",
+  "chat.chip2": "PM-KISAN যোগ্যতা",
+  "chat.chip3": "PMFBY ফসল বীমা",
+  "chat.chip4": "গম সংরক্ষণের টিপস",
 };

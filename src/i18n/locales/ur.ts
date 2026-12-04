@@ -233,4 +233,12 @@ export const ur: TranslationDictionary = {
   "profile.cropsLabel": "بنیادی فصلیں",
   "profile.saveBtn": "پروفائل محفوظ کریں",
   "profile.savingBtn": "محفوظ ہو رہا ہے...",
+  "chat.history": "تاریخ",
+  "chat.newChat": "نئی چیٹ",
+  "chat.thinking": "سوچ رہا ہوں...",
+  "chat.noHistory": "ابھی تک کوئی محفوظ گفتگو نہیں ہے۔",
+  "chat.chip1": "کالی مٹی کی فصلیں",
+  "chat.chip2": "PM-KISAN اہلیت",
+  "chat.chip3": "PMFBY فصل بیمہ",
+  "chat.chip4": "گندم ذخیرہ کرنے کے طریقے",
 };

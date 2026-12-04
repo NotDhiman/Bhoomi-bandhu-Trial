@@ -78,7 +78,7 @@ export function CropAdvisorPage() {
     canonicalPath: "/crop-advisor",
   });
   const { user, profile, getAuthHeaders } = useAuth();
-  const { t } = useLanguage();
+  const { currentLanguage, t } = useLanguage();
   const initialPlace =
     profile?.district?.trim() || profile?.state?.trim() || "";
 
@@ -130,6 +130,7 @@ export function CropAdvisorPage() {
           phosphorus: soil.phosphorus,
           potassium: soil.potassium,
           ph: soil.ph,
+          language: currentLanguage.englishName,
         }),
       });
       if (predRes.ok) {

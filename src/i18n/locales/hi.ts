@@ -234,4 +234,12 @@ export const hi: TranslationDictionary = {
   "profile.cropsLabel": "मुख्य फसलें (कॉमा से अलग)",
   "profile.saveBtn": "प्रोफ़ाइल सहेजें",
   "profile.savingBtn": "सहेजा जा रहा है...",
+  "chat.history": "इतिहास",
+  "chat.newChat": "नई चैट",
+  "chat.thinking": "सोच रहा हूँ...",
+  "chat.noHistory": "अभी कोई पुरानी बातचीत नहीं है। अपना पहला खेती से जुड़ा सवाल पूछें!",
+  "chat.chip1": "काली मिट्टी की फसलें",
+  "chat.chip2": "पीएम-किसान पात्रता",
+  "chat.chip3": "फसल बीमा (PMFBY)",
+  "chat.chip4": "गेहूं भंडारण टिप्स",
 };

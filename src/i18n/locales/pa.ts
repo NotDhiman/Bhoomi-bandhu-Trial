@@ -233,4 +233,12 @@ export const pa: TranslationDictionary = {
   "profile.cropsLabel": "ਮੁੱਖ ਫ਼ਸਲਾਂ",
   "profile.saveBtn": "ਪ੍ਰੋਫਾਈਲ ਸੁਰੱਖਿਅਤ ਕਰੋ",
   "profile.savingBtn": "ਸੁਰੱਖਿਅਤ ਕੀਤਾ ਜਾ ਰਿਹਾ ਹੈ...",
+  "chat.history": "ਇਤਿਹਾਸ",
+  "chat.newChat": "ਨਵੀਂ ਚੈਟ",
+  "chat.thinking": "ਸੋਚ ਰਿਹਾ ਹਾਂ...",
+  "chat.noHistory": "ਅਜੇ ਤੱਕ ਕੋਈ ਸੁਰੱਖਿਅਤ ਗੱਲਬਾਤ ਨਹੀਂ ਹੈ।",
+  "chat.chip1": "ਕਾਲੀ ਮਿੱਟੀ ਦੀਆਂ ਫ਼ਸਲਾਂ",
+  "chat.chip2": "PM-KISAN ਯੋਗਤਾ",
+  "chat.chip3": "PMFBY ਫ਼ਸਲ ਬੀਮਾ",
+  "chat.chip4": "ਕਣਕ ਸਟੋਰੇਜ ਸੁਝਾਅ",
 };

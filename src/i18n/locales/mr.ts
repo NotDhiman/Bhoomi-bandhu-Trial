@@ -233,4 +233,12 @@ export const mr: TranslationDictionary = {
   "profile.cropsLabel": "मुख्य पिके",
   "profile.saveBtn": "प्रोफाइल जतन करा",
   "profile.savingBtn": "जतन करत आहे...",
+  "chat.history": "इतिहास",
+  "chat.newChat": "नवीन चॅट",
+  "chat.thinking": "विचार करत आहे...",
+  "chat.noHistory": "अजून कोणतीही जतन केलेली चर्चा नाही.",
+  "chat.chip1": "काळ्या मातीतील पिके",
+  "chat.chip2": "PM-KISAN पात्रता",
+  "chat.chip3": "PMFBY पीक विमा",
+  "chat.chip4": "गहू साठवणूक टिप्स",
 };

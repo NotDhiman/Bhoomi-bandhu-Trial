@@ -3,13 +3,18 @@ import { useSearchParams } from "react-router-dom";
 import {
   AlertCircle,
   Brain,
+  Clock,
+  History,
+  Loader2,
   Mic,
   MicOff,
+  Plus,
   Send,
   Sprout,
   Square,
   Trash2,
   Volume2,
+  X,
   Zap,
 } from "lucide-react";
 import {
@@ -77,12 +82,12 @@ const SPEECH_LOCALE_MAP: Record<string, string> = {
   te: "te-IN",
 };
 
-const SUGGESTION_CHIPS = [
-  "Black cotton soil crops",
-  "PM-KISAN eligibility",
-  "PMFBY crop insurance",
-  "Wheat storage tips",
-];
+interface ChatSessionSummary {
+  id: string;
+  title: string;
+  createdAt: string;
+  updatedAt: string;
+}
 
 export function AiChatPage() {
   const [searchParams] = useSearchParams();
@@ -99,12 +104,170 @@ export function AiChatPage() {
       text: t("chat.welcome"),
     },
   ]);
-  const [sending, setSending] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState("");
+  const [quota, setQuota] = useState<{
+    limit: number;
+    remaining: number;
+    resetAt: string | null;
+  }>({ limit: 7, remaining: 7, resetAt: null });
+  const [nowMs, setNowMs] = useState(() => Date.now());
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
+  const [sessions, setSessions] = useState<ChatSessionSummary[]>([]);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [speakingMsgId, setSpeakingMsgId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const recognitionRef = useRef<BrowserSpeechRecognition | null>(null);
+
+  const resetAtMs = quota.resetAt ? new Date(quota.resetAt).getTime() : null;
+  const msUntilReset = resetAtMs ? Math.max(0, resetAtMs - nowMs) : 0;
+  const isQuotaExhausted =
+    quota.remaining <= 0 && (resetAtMs === null || msUntilReset > 0);
+
+  const formatCountdown = (ms: number) => {
+    if (ms <= 0) return "shortly";
+    const totalMinutes = Math.ceil(ms / 60000);
+    const hours = Math.floor(totalMinutes / 60);
+    const mins = totalMinutes % 60;
+    if (hours > 0) return `${hours}h ${mins}m`;
+    return `${mins}m`;
+  };
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    (async () => {
+      try {
+        const authHeaders = await getAuthHeaders(false);
+        const res = await fetch("/api/chat/quota", { headers: authHeaders });
+        if (!res.ok || !active) return;
+        const data = (await res.json()) as {
+          limit?: number;
+          remaining?: number;
+          resetAt?: string | null;
+        };
+        if (active && typeof data.remaining === "number") {
+          setQuota({
+            limit: typeof data.limit === "number" ? data.limit : 7,
+            remaining: data.remaining,
+            resetAt: data.resetAt ?? null,
+          });
+        }
+      } catch {
+        // Non-blocking initial quota fetch
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user, getAuthHeaders]);
+
+  const fetchSessionsList = async (): Promise<ChatSessionSummary[]> => {
+    if (!user) return [];
+    try {
+      const authHeaders = await getAuthHeaders(false);
+      const res = await fetch("/api/chat/sessions", { headers: authHeaders });
+      if (!res.ok) return [];
+      const data = (await res.json()) as { sessions?: ChatSessionSummary[] };
+      const list = Array.isArray(data.sessions) ? data.sessions : [];
+      setSessions(list);
+      return list;
+    } catch {
+      return [];
+    }
+  };
+
+  const loadSession = async (sessionId: string) => {
+    if (!user) return;
+    setLoadingHistory(true);
+    setError("");
+    try {
+      const authHeaders = await getAuthHeaders(false);
+      const res = await fetch(
+        `/api/chat/sessions/${encodeURIComponent(sessionId)}`,
+        { headers: authHeaders }
+      );
+      if (!res.ok) throw new Error("Unable to load saved conversation.");
+      const data = (await res.json()) as {
+        session?: ChatSessionSummary;
+        messages?: Array<{ id: number; role: "user" | "model"; text: string }>;
+      };
+      const loaded: ChatMessage[] = (data.messages || []).map((m) => ({
+        id: `db-${m.id}`,
+        role: m.role,
+        text: m.text,
+      }));
+      setActiveSessionId(sessionId);
+      setMessages(
+        loaded.length > 0
+          ? loaded
+          : [{ id: "welcome", role: "model", text: t("chat.welcome") }]
+      );
+      setHistoryOpen(false);
+    } catch (err) {
+      setError(
+        err instanceof Error ? err.message : "Unable to load chat session."
+      );
+    } finally {
+      setLoadingHistory(false);
+    }
+  };
+
+  const deleteSession = async (sessionId: string) => {
+    if (!user) return;
+    try {
+      const authHeaders = await getAuthHeaders(true);
+      const res = await fetch(
+        `/api/chat/sessions/${encodeURIComponent(sessionId)}`,
+        {
+          method: "DELETE",
+          headers: authHeaders,
+        }
+      );
+      if (res.ok) {
+        setSessions((prev) => prev.filter((s) => s.id !== sessionId));
+        if (activeSessionId === sessionId) {
+          setActiveSessionId(null);
+          setMessages([
+            { id: "welcome", role: "model", text: t("chat.welcome") },
+          ]);
+        }
+      }
+    } catch {
+      // Ignore delete error
+    }
+  };
+
+  useEffect(() => {
+    if (!user) return;
+    let active = true;
+    (async () => {
+      const list = await fetchSessionsList();
+      if (!active || initialPrompt || list.length === 0) return;
+      await loadSession(list[0].id);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [user]);
+
+  useEffect(() => {
+    if (!isQuotaExhausted) return;
+    const timer = window.setInterval(() => {
+      const current = Date.now();
+      setNowMs(current);
+      if (resetAtMs && current >= resetAtMs) {
+        setQuota((prev) => ({
+          ...prev,
+          remaining: prev.limit,
+          resetAt: null,
+        }));
+      }
+    }, 30000);
+    return () => window.clearInterval(timer);
+  }, [isQuotaExhausted, resetAtMs]);
 
   useEffect(() => {
     return () => {
@@ -120,11 +283,12 @@ export function AiChatPage() {
       top: scrollRef.current.scrollHeight,
       behavior: "smooth",
     });
-  }, [messages, sending]);
+  }, [messages, isLoading]);
 
-  const sendMessage = async (textToSend: string) => {
-    const trimmed = textToSend.trim();
-    if (!trimmed || sending) return;
+  const handleSend = async (customText?: unknown) => {
+    const rawText = typeof customText === "string" ? customText : input;
+    const trimmed = rawText.trim();
+    if (!trimmed || isLoading || isQuotaExhausted) return;
 
     setError("");
     const userMsg: ChatMessage = {
@@ -134,19 +298,22 @@ export function AiChatPage() {
     };
 
     const nextHistory = [...messages, userMsg];
-    setMessages(nextHistory);
     setInput("");
-    setSending(true);
+    setMessages(nextHistory);
+    setIsLoading(true);
 
     const modelMsgId = `m-${Date.now()}`;
-    let streamedReply = "";
 
     if (!user) {
       setError("Please sign in to your BhoomiBandhu account to chat with AI.");
       setMessages(messages);
-      setSending(false);
+      setIsLoading(false);
       return;
     }
+
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 30000);
+    let savedFinalMessages: ChatMessage[] | null = null;
 
     try {
       const conversation = normalizeChatHistory(nextHistory).slice(-6);
@@ -157,126 +324,133 @@ export function AiChatPage() {
 
       const authHeaders = await getAuthHeaders(true);
       const payloadBody = JSON.stringify({
+        sessionId: activeSessionId,
         message: latestMessage.text,
         history: conversation.map(({ role, text }) => ({ role, text })),
         mode,
         language: currentLanguage.englishName,
       });
 
-      const res = await fetch("/api/chat/stream", {
+      const res = await fetch("/api/chat", {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
           ...authHeaders,
         },
         body: payloadBody,
+        signal: controller.signal,
       });
 
-      const contentType = res.headers.get("content-type") || "";
-      if (!res.ok || !contentType.includes("text/event-stream") || !res.body) {
-        let errText = "Could not get a response from BhoomiBandhu AI.";
-        try {
-          const errJson = (await res.json()) as { error?: string; reply?: string };
-          if (res.ok && errJson.reply) {
-            streamedReply = errJson.reply;
-          } else if (errJson.error) {
-            errText = errJson.error;
-          }
-        } catch {
-          // ignore JSON parse failure
-        }
-        if (!streamedReply) {
-          throw new Error(errText);
-        }
-      } else {
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = "";
+      const data = (await res.json().catch(() => ({}))) as {
+        reply?: string;
+        sessionId?: string;
+        error?: string;
+        message?: string;
+        code?: string;
+        limit?: number;
+        remaining?: number;
+        resetAt?: string | null;
+        quota?: {
+          limit: number;
+          remaining: number;
+          resetAt: string | null;
+        };
+      };
 
-        setMessages([
-          ...nextHistory,
-          { id: modelMsgId, role: "model", text: "", mode },
-        ]);
-
-        while (true) {
-          const { value, done } = await reader.read();
-          if (done) break;
-          buffer += decoder.decode(value, { stream: true });
-
-          const events = buffer.split("\n\n");
-          buffer = events.pop() || "";
-
-          for (const evt of events) {
-            const line = evt
-              .split("\n")
-              .find((l) => l.startsWith("data: "));
-            if (!line) continue;
-            const jsonStr = line.slice(6).trim();
-            if (!jsonStr) continue;
-            const parsed = JSON.parse(jsonStr) as {
-              chunk?: string;
-              error?: string;
-              done?: boolean;
-            };
-            if (parsed.error) {
-              throw new Error(parsed.error);
-            }
-            if (parsed.chunk) {
-              streamedReply += parsed.chunk;
-              setMessages((prev) =>
-                prev.map((m) =>
-                  m.id === modelMsgId ? { ...m, text: streamedReply } : m
-                )
-              );
-            }
-          }
-        }
+      if (res.status === 429 || data.code === "CHAT_QUOTA_EXCEEDED") {
+        setQuota({
+          limit: typeof data.limit === "number" ? data.limit : 7,
+          remaining: 0,
+          resetAt: data.resetAt ?? quota.resetAt,
+        });
+        setNowMs(Date.now());
+        setMessages(messages);
+        return;
       }
 
-      if (!streamedReply.trim()) {
-        throw new Error("Could not get a response from BhoomiBandhu AI.");
+      if (!res.ok || !data.reply?.trim()) {
+        throw new Error(
+          data.error ||
+            data.message ||
+            "Could not get a response from BhoomiBandhu AI."
+        );
+      }
+
+      const replyText = data.reply.trim();
+      if (data.sessionId) {
+        setActiveSessionId(data.sessionId);
+        void fetchSessionsList();
+      }
+      if (data.quota) {
+        setQuota(data.quota);
+        setNowMs(Date.now());
+      } else {
+        try {
+          const qRes = await fetch("/api/chat/quota", { headers: authHeaders });
+          if (qRes.ok) {
+            const qData = (await qRes.json()) as {
+              limit?: number;
+              remaining?: number;
+              resetAt?: string | null;
+            };
+            if (typeof qData.remaining === "number") {
+              setQuota({
+                limit: typeof qData.limit === "number" ? qData.limit : 7,
+                remaining: qData.remaining,
+                resetAt: qData.resetAt ?? null,
+              });
+            }
+          }
+        } catch {
+          // Non-blocking quota refresh
+        }
       }
 
       const finalMessages: ChatMessage[] = [
         ...nextHistory,
-        { id: modelMsgId, role: "model", text: streamedReply, mode },
+        { id: modelMsgId, role: "model", text: replyText, mode },
       ];
+      savedFinalMessages = finalMessages;
       setMessages(finalMessages);
-
-      // Persist snapshot for signed-in Firebase users
-      if (user && !user.isDemoSession) {
-        try {
-          const compactMessages = finalMessages
-            .filter((m) => m.id !== "welcome")
-            .slice(-20)
-            .map((m) => ({ role: m.role, text: m.text.slice(0, 1500) }));
-          await addDoc(collection(db, "chat_sessions"), {
-            userId: user.uid,
-            title: trimmed.slice(0, 80),
-            mode,
-            messages: compactMessages,
-            createdAt: serverTimestamp(),
-            updatedAt: serverTimestamp(),
-          });
-        } catch {
-          // non-blocking save
-        }
-      }
     } catch (err) {
+      console.error("AI chat message failed:", err);
       setMessages(messages);
-      setError(
-        err instanceof Error
-          ? err.message
-          : "Unable to connect to BhoomiBandhu AI."
-      );
+      if (err instanceof DOMException && err.name === "AbortError") {
+        setError("Request timed out after 30 seconds. Please try again.");
+      } else {
+        setError(
+          err instanceof Error
+            ? err.message
+            : "Unable to connect to BhoomiBandhu AI."
+        );
+      }
     } finally {
-      setSending(false);
+      window.clearTimeout(timeoutId);
+      setIsLoading(false);
+    }
+
+    // Fire-and-forget Firestore snapshot after loading state is cleared
+    if (savedFinalMessages && user && !user.isDemoSession) {
+      const compactMessages = savedFinalMessages
+        .filter((m) => m.id !== "welcome")
+        .slice(-20)
+        .map((m) => ({ role: m.role, text: m.text.slice(0, 1500) }));
+      void addDoc(collection(db, "chat_sessions"), {
+        userId: user.uid,
+        title: trimmed.slice(0, 80),
+        mode,
+        messages: compactMessages,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      }).catch(() => {
+        // non-blocking save
+      });
     }
   };
 
   const handleFormSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    sendMessage(input);
+    void handleSend(input);
   };
 
   useEffect(() => {
@@ -293,6 +467,7 @@ export function AiChatPage() {
       window.speechSynthesis.cancel();
     }
     setSpeakingMsgId(null);
+    setActiveSessionId(null);
     setMessages([
       {
         id: "welcome",
@@ -421,7 +596,16 @@ export function AiChatPage() {
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <span
+            className={`px-2.5 py-1 rounded-full text-xs font-semibold tabular-nums ${
+              isQuotaExhausted
+                ? "bg-amber-100 text-amber-900 border border-amber-300"
+                : "bg-[#EAF4EE] text-[#2D6A4F]"
+            }`}
+          >
+            {quota.remaining} / {quota.limit} questions left
+          </span>
           {/* Reasoning Mode Selector */}
           <div
             className="flex items-center gap-1 p-1 bg-[#F2EFE6] rounded-xl"
@@ -467,14 +651,106 @@ export function AiChatPage() {
 
           <button
             type="button"
-            onClick={clearChat}
-            aria-label="Clear conversation"
-            className="min-h-[36px] min-w-[36px] rounded-xl border border-[#2D6A4F]/20 text-[#4A5A4F] hover:text-[#1B2A20] hover:bg-[#F2EFE6] flex items-center justify-center"
+            onClick={() => {
+              setHistoryOpen(true);
+              void fetchSessionsList();
+            }}
+            className="min-h-[36px] px-3 rounded-xl border border-[#2D6A4F]/20 bg-white text-[#2D6A4F] hover:bg-[#EAF4EE] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
           >
-            <Trash2 className="w-4 h-4" />
+            <History className="w-3.5 h-3.5" />
+            <span>{t("chat.history")}</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={clearChat}
+            className="min-h-[36px] px-3 rounded-xl bg-[#2D6A4F] text-white hover:bg-[#1E4D38] text-xs font-semibold inline-flex items-center gap-1.5 transition-colors"
+          >
+            <Plus className="w-3.5 h-3.5" />
+            <span>{t("chat.newChat")}</span>
           </button>
         </div>
       </div>
+
+      {/* Slide-over History Drawer */}
+      {historyOpen && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/35 backdrop-blur-xs"
+          onClick={() => setHistoryOpen(false)}
+        >
+          <div
+            className="w-full max-w-sm bg-white h-full shadow-2xl border-l border-[#2D6A4F]/15 flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-5 py-4 border-b border-[#2D6A4F]/15 flex items-center justify-between bg-[#FAF8F3]">
+              <div className="flex items-center gap-2 text-[#1B2A20]">
+                <History className="w-4 h-4 text-[#2D6A4F]" />
+                <h2 className="font-display font-bold text-base">
+                  {t("chat.history")}
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setHistoryOpen(false)}
+                aria-label="Close history"
+                className="p-1.5 rounded-lg text-[#4A5A4F] hover:bg-[#EAF4EE]"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-4 space-y-2.5">
+              {loadingHistory ? (
+                <div className="flex items-center justify-center py-8 text-sm text-[#4A5A4F] gap-2">
+                  <Loader2 className="w-4 h-4 animate-spin text-[#2D6A4F]" />
+                  <span>{t("chat.thinking")}</span>
+                </div>
+              ) : sessions.length === 0 ? (
+                <p className="text-sm text-[#4A5A4F] text-center py-8">
+                  {t("chat.noHistory")}
+                </p>
+              ) : (
+                sessions.map((s) => (
+                  <div
+                    key={s.id}
+                    className={`rounded-xl border p-3 flex items-start justify-between gap-2 transition-colors ${
+                      activeSessionId === s.id
+                        ? "bg-[#EAF4EE] border-[#2D6A4F]/40"
+                        : "bg-[#FAF8F3] border-[#2D6A4F]/15 hover:bg-[#EAF4EE]/60"
+                    }`}
+                  >
+                    <button
+                      type="button"
+                      onClick={() => void loadSession(s.id)}
+                      className="text-left flex-1 min-w-0"
+                    >
+                      <p className="text-sm font-semibold text-[#1B2A20] truncate">
+                        {s.title}
+                      </p>
+                      <p className="text-[11px] text-[#4A5A4F] mt-0.5">
+                        {new Date(s.updatedAt).toLocaleString([], {
+                          month: "short",
+                          day: "numeric",
+                          hour: "2-digit",
+                          minute: "2-digit",
+                        })}
+                      </p>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void deleteSession(s.id)}
+                      aria-label="Delete conversation"
+                      className="p-1.5 rounded-lg text-[#4A5A4F] hover:text-red-700 hover:bg-red-50 shrink-0"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                ))
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Scrollable Thread */}
       <div
@@ -534,15 +810,14 @@ export function AiChatPage() {
           );
         })}
 
-        {sending && (
+        {isLoading && (
           <div className="flex items-start gap-2.5">
             <div className="w-8 h-8 rounded-xl bg-[#EAF4EE] text-[#2D6A4F] flex items-center justify-center shrink-0">
               <Sprout className="w-4 h-4" />
             </div>
-            <div className="bg-white border border-[#2D6A4F]/15 rounded-2xl px-4 py-3 text-sm text-[#4A5A4F]">
-              {mode === "deep"
-                ? "Thinking carefully through your question..."
-                : "Preparing a clear answer..."}
+            <div className="bg-white border border-[#2D6A4F]/15 rounded-2xl px-4 py-3 text-sm text-[#4A5A4F] inline-flex items-center gap-2">
+              <Loader2 className="h-4 w-4 animate-spin text-emerald-600 shrink-0" />
+              <span>{t("chat.thinking")}</span>
             </div>
           </div>
         )}
@@ -556,18 +831,48 @@ export function AiChatPage() {
             <span>{error}</span>
           </div>
         )}
+
+        {isQuotaExhausted && (
+          <div
+            role="status"
+            className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-sm text-amber-900 flex items-start gap-2.5"
+          >
+            <Clock className="w-4 h-4 shrink-0 mt-0.5 text-amber-700" />
+            <div>
+              <p className="font-semibold">You reached today&apos;s limit.</p>
+              <p className="text-xs text-amber-800 mt-0.5">
+                Your 7-question limit will reset in{" "}
+                <span className="font-semibold tabular-nums">
+                  {formatCountdown(msUntilReset)}
+                </span>
+                {quota.resetAt
+                  ? ` (around ${new Date(quota.resetAt).toLocaleTimeString([], {
+                      hour: "2-digit",
+                      minute: "2-digit",
+                    })})`
+                  : " (5-hour cooldown)"}
+                .
+              </p>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Suggestion Chips + Input Bar */}
       <div className="p-3 md:p-4 border-t border-[#2D6A4F]/15 bg-white space-y-3">
         <div className="flex items-center sm:flex-wrap gap-2 overflow-x-auto sm:overflow-visible pb-1 sm:pb-0">
-          {SUGGESTION_CHIPS.map((chip) => (
+          {[
+            t("chat.chip1"),
+            t("chat.chip2"),
+            t("chat.chip3"),
+            t("chat.chip4"),
+          ].map((chip) => (
             <button
               key={chip}
               type="button"
-              onClick={() => sendMessage(chip)}
-              disabled={sending}
-              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#FAF8F3] border border-[#2D6A4F]/20 text-xs font-medium text-[#2D6A4F] hover:bg-[#EAF4EE] whitespace-nowrap shrink-0 transition-colors"
+              onClick={() => void handleSend(chip)}
+              disabled={isLoading || isQuotaExhausted}
+              className="min-h-[36px] px-3 py-1.5 rounded-xl bg-[#FAF8F3] border border-[#2D6A4F]/20 text-xs font-medium text-[#2D6A4F] hover:bg-[#EAF4EE] disabled:opacity-50 whitespace-nowrap shrink-0 transition-colors"
             >
               {chip}
             </button>
@@ -583,21 +888,24 @@ export function AiChatPage() {
             type="text"
             value={input}
             onChange={(e) => setInput(e.target.value)}
+            disabled={isQuotaExhausted}
             placeholder={
-              isListening
+              isQuotaExhausted
+                ? "Daily 7-question limit reached — resets after 5 hours"
+                : isListening
                 ? `Listening (${currentLanguage.nativeName})...`
                 : t("chat.placeholder")
             }
-            className="flex-1 h-12 px-4 rounded-xl bg-[#FAF8F3] border border-[#2D6A4F]/25 text-sm md:text-base focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/30"
+            className="flex-1 h-12 px-4 rounded-xl bg-[#FAF8F3] border border-[#2D6A4F]/25 text-sm md:text-base disabled:opacity-60 focus:outline-none focus:ring-2 focus:ring-[#2D6A4F]/30"
           />
           <button
             type="button"
             onClick={toggleVoiceInput}
-            disabled={sending}
+            disabled={isLoading || isQuotaExhausted}
             aria-pressed={isListening}
             aria-label={isListening ? "Stop voice input" : `Speak in ${currentLanguage.englishName}`}
             title={isListening ? "Stop listening" : `Speak in ${currentLanguage.nativeName}`}
-            className={`min-h-[48px] min-w-[48px] px-3 rounded-xl border font-semibold flex items-center justify-center transition-colors ${
+            className={`min-h-[48px] min-w-[48px] px-3 rounded-xl border font-semibold flex items-center justify-center disabled:opacity-50 transition-colors ${
               isListening
                 ? "bg-red-600 border-red-600 text-white animate-pulse"
                 : "bg-[#EAF4EE] border-[#2D6A4F]/20 text-[#2D6A4F] hover:bg-[#DCEEE3]"
@@ -607,12 +915,21 @@ export function AiChatPage() {
           </button>
           <button
             type="submit"
-            disabled={sending || !input.trim()}
-            aria-label={t("chat.send")}
+            disabled={isLoading || isQuotaExhausted}
+            aria-label={isLoading ? "Loading..." : t("chat.send")}
             className="min-h-[48px] min-w-[48px] px-4 rounded-xl bg-[#2D6A4F] hover:bg-[#1E4D38] disabled:opacity-50 text-white font-semibold flex items-center justify-center gap-1.5 transition-colors"
           >
-            <Send className="w-4 h-4" />
-            <span className="hidden sm:inline text-sm">{t("chat.send")}</span>
+            {isLoading ? (
+              <>
+                <Loader2 className="h-4 w-4 animate-spin" />
+                <span className="hidden sm:inline text-sm">Loading...</span>
+              </>
+            ) : (
+              <>
+                <Send className="w-4 h-4" />
+                <span className="hidden sm:inline text-sm">{t("chat.send")}</span>
+              </>
+            )}
           </button>
         </form>
       </div>

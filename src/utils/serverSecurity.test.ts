@@ -182,6 +182,28 @@ test("validateChatPayload enforces message count, roles, latest user turn, and s
   assert.equal(badRole.valid, false);
 });
 
+test("validateChatPayload strips welcome turns, merges consecutive users, and accepts mixed-case modes", () => {
+  const result = validateChatPayload({
+    history: [
+      { role: "model", text: "Welcome to BhoomiBandhu." },
+      { role: "user", text: "First detail" },
+      { role: "user", text: "Second detail" },
+      { role: "model", text: "I can help." },
+    ],
+    message: "Please answer in Hindi.",
+    mode: "DeEp",
+    language: "Hindi",
+  });
+
+  assert.equal(result.valid, true);
+  assert.equal(result.data?.mode, "deep");
+  assert.deepEqual(result.data?.messages, [
+    { role: "user", text: "First detail\n\nSecond detail" },
+    { role: "model", text: "I can help." },
+    { role: "user", text: "Please answer in Hindi." },
+  ]);
+});
+
 test("validateWeatherLocation validates length and rejects script/injection tokens", () => {
   assert.equal(validateWeatherLocation("Ludhiana, Punjab").valid, true);
   assert.equal(validateWeatherLocation("Nashik").valid, true);
@@ -322,6 +344,23 @@ test("sanitizeProfileUpdateBody whitelists editable fields and strips protected 
   });
   assert.equal(xssSanitized.name, "alert(1)Kisan");
   assert.equal(xssSanitized.state, "Punjab");
+});
+
+test("validateChatPayload normalizes deep thinking modes and leading model welcome messages", () => {
+  const res = validateChatPayload({
+    history: [
+      { role: "model", text: "Namaste! I am BhoomiBandhu..." },
+      { role: "user", text: "Hello" },
+    ],
+    message: "Best wheat sowing time in Punjab?",
+    mode: "Deep Thinking",
+    language: "Hindi",
+  });
+  assert.equal(res.valid, true);
+  assert.equal(res.data?.mode, "deep");
+  assert.equal(res.data?.messages.length, 1);
+  assert.equal(res.data?.messages[0].role, "user");
+  assert.ok(res.data?.messages[0].text.includes("Best wheat sowing time"));
 });
 
 test("sanitizeDatabaseUrl strips channel_binding while preserving sslmode", () => {
