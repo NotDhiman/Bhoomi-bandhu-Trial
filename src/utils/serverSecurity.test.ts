@@ -5,6 +5,7 @@ import {
   extractBearerToken,
   formatSafeErrorMessage,
   isAllowedOrigin,
+  isFirebaseIdTokenCandidate,
   isSelfRegistrableRole,
   resolveClientIp,
   resolveRateLimitKey,
@@ -58,6 +59,13 @@ test("extractBearerToken correctly parses Authorization header", () => {
   assert.equal(extractBearerToken("Bearer "), null);
   assert.equal(extractBearerToken(""), null);
   assert.equal(extractBearerToken(undefined), null);
+});
+
+test("isFirebaseIdTokenCandidate identifies only three-part base64url tokens", () => {
+  assert.equal(isFirebaseIdTokenCandidate("header.payload.signature"), true);
+  assert.equal(isFirebaseIdTokenCandidate("header.payload"), false);
+  assert.equal(isFirebaseIdTokenCandidate("bad token.payload.signature"), false);
+  assert.equal(isFirebaseIdTokenCandidate(null), false);
 });
 
 test("verifyFirebaseIdToken validates tokens with identity toolkit response", async () => {

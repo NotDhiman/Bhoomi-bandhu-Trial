@@ -24,6 +24,7 @@ import {
   SlidingWindowRateLimiter,
   extractBearerToken,
   formatSafeErrorMessage,
+  isFirebaseIdTokenCandidate,
   isAllowedOrigin,
   isSelfRegistrableRole,
   resolveClientIp,
@@ -329,6 +330,7 @@ async function startServer() {
   const aiRateLimiter = new SlidingWindowRateLimiter(30, 60 * 1000);
   const dailyAiRateLimiter = new SlidingWindowRateLimiter(20, 24 * 60 * 60 * 1000);
   const apiRateLimiter = new SlidingWindowRateLimiter(60, 60 * 1000);
+  const firebaseTokenLookupRateLimiter = new SlidingWindowRateLimiter(300, 60 * 1000);
 
   function rateLimit(
     limiter: SlidingWindowRateLimiter,
@@ -399,6 +401,34 @@ async function startServer() {
 
   const requireAuth: express.RequestHandler = async (req, res, next) => {
     const authHeader = req.headers.authorization;
+    const bearerToken = extractBearerToken(authHeader);
+    if (isFirebaseIdTokenCandidate(bearerToken)) {
+      const clientKey = `firebase-token-lookup:${requestClientIp(req)}`;
+      const localResult = firebaseTokenLookupRateLimiter.check(clientKey);
+      if (!localResult.allowed) {
+        res.setHeader("Retry-After", String(localResult.retryAfterSec));
+        res.status(429).json({ error: "Too many authentication checks. Please retry shortly." });
+        return;
+      }
+
+      if (isProd) {
+        try {
+          const sharedResult = await checkSharedAuthRateLimit(clientKey, 300, 60 * 1000);
+          if (!sharedResult.allowed) {
+            res.setHeader("Retry-After", String(sharedResult.retryAfterSec));
+            res.status(429).json({ error: "Too many authentication checks. Please retry shortly." });
+            return;
+          }
+        } catch (error) {
+          console.error("[security] Firebase token verification rate limit unavailable:", error);
+          res.status(503).json({
+            error: "Authentication is temporarily unavailable. Please try again shortly.",
+          });
+          return;
+        }
+      }
+    }
+
     const apiKey = readFirebaseApiKey();
     const result = await verifyAuthToken(authHeader, {
       sessionSecret: SESSION_SECRET,

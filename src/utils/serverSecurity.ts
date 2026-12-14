@@ -90,6 +90,11 @@ export function extractBearerToken(authHeader: string | undefined): string | nul
   return token.length > 0 ? token : null;
 }
 
+export function isFirebaseIdTokenCandidate(token: string | null | undefined): boolean {
+  return typeof token === "string" &&
+    /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token);
+}
+
 export async function verifyFirebaseIdToken(
   idToken: string,
   apiKey: string,
@@ -161,9 +166,7 @@ export async function verifyAuthToken(
   }
 
   // 2. Try Firebase Auth ID token (must be a 3-segment JWT before hitting external lookup)
-  const isThreeSegmentJwt =
-    /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(token);
-  if (options.firebaseApiKey && isThreeSegmentJwt) {
+  if (options.firebaseApiKey && isFirebaseIdTokenCandidate(token)) {
     const fbResult = await verifyFirebaseIdToken(
       token,
       options.firebaseApiKey,
