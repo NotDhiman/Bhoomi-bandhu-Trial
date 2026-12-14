@@ -164,7 +164,19 @@ export async function initDatabase(): Promise<boolean> {
       CREATE INDEX IF NOT EXISTS idx_chat_messages_user_id
       ON chat_messages (user_id)
     `;
-    console.log("[db] Neon PostgreSQL connected & users + audit_logs + chat tables ready.");
+    await sql`
+      CREATE TABLE IF NOT EXISTS auth_rate_limit_buckets (
+        key_hash CHAR(64) PRIMARY KEY,
+        tokens DOUBLE PRECISION NOT NULL,
+        updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+        allowed BOOLEAN NOT NULL DEFAULT TRUE
+      )
+    `;
+    await sql`
+      CREATE INDEX IF NOT EXISTS idx_auth_rate_limit_buckets_updated
+      ON auth_rate_limit_buckets (updated_at)
+    `;
+    console.log("[db] Neon PostgreSQL connected & application tables ready.");
     return true;
   })().catch((err) => {
     initializedPromise = null;
@@ -176,6 +188,86 @@ export async function initDatabase(): Promise<boolean> {
 }
 
 export async function findUserByEmail(email: string): Promise<DbUserRow | null> {
+let authRateLimitCleanupCounter = 0;
+
+export async function checkSharedAuthRateLimit(
+  key: string,
+  maxRequests: number,
+  windowMs: number
+): Promise<{ allowed: boolean; retryAfterSec: number }> {
+  if (!Number.isSafeInteger(maxRequests) || maxRequests < 1 || windowMs < 1000) {
+    throw new Error("Invalid shared rate limit configuration.");
+  }
+
+  const initialized = await initDatabase();
+  const sql = getSql();
+  if (!initialized || !sql) {
+    throw new Error("Shared authentication rate limiting requires PostgreSQL.");
+  }
+
+  const keyHash = crypto.createHash("sha256").update(key).digest("hex");
+  const refillPerSecond = maxRequests / (windowMs / 1000);
+  const [row] = await sql`
+    INSERT INTO auth_rate_limit_buckets (key_hash, tokens, updated_at, allowed)
+    VALUES (${keyHash}, ${Math.max(0, maxRequests - 1)}, NOW(), TRUE)
+    ON CONFLICT (key_hash) DO UPDATE SET
+      allowed = LEAST(
+        ${maxRequests}::double precision,
+        auth_rate_limit_buckets.tokens + GREATEST(
+          0::double precision,
+          EXTRACT(EPOCH FROM (NOW() - auth_rate_limit_buckets.updated_at)) * ${refillPerSecond}::double precision
+        )
+      ) >= 1::double precision,
+      tokens = CASE
+        WHEN LEAST(
+          ${maxRequests}::double precision,
+          auth_rate_limit_buckets.tokens + GREATEST(
+            0::double precision,
+            EXTRACT(EPOCH FROM (NOW() - auth_rate_limit_buckets.updated_at)) * ${refillPerSecond}::double precision
+          )
+        ) >= 1::double precision THEN LEAST(
+          ${maxRequests}::double precision,
+          auth_rate_limit_buckets.tokens + GREATEST(
+            0::double precision,
+            EXTRACT(EPOCH FROM (NOW() - auth_rate_limit_buckets.updated_at)) * ${refillPerSecond}::double precision
+          )
+        ) - 1::double precision
+        ELSE LEAST(
+          ${maxRequests}::double precision,
+          auth_rate_limit_buckets.tokens + GREATEST(
+            0::double precision,
+            EXTRACT(EPOCH FROM (NOW() - auth_rate_limit_buckets.updated_at)) * ${refillPerSecond}::double precision
+          )
+        )
+      END,
+      updated_at = NOW()
+    RETURNING allowed, tokens
+  `;
+
+  if (!row) throw new Error("Shared authentication rate limit could not be recorded.");
+
+  authRateLimitCleanupCounter += 1;
+  if (authRateLimitCleanupCounter >= 250) {
+    authRateLimitCleanupCounter = 0;
+    try {
+      await sql`
+        DELETE FROM auth_rate_limit_buckets
+        WHERE updated_at < NOW() - INTERVAL '24 hours'
+      `;
+    } catch (error) {
+      console.warn("[security] Could not clean expired rate-limit buckets:", error);
+    }
+  }
+
+  const tokens = Number(row.tokens);
+  return {
+    allowed: Boolean(row.allowed),
+    retryAfterSec: row.allowed
+      ? 0
+      : Math.max(1, Math.ceil((1 - tokens) / refillPerSecond)),
+  };
+}
+
   const sql = getSql();
   if (!sql) return null;
   await initDatabase();

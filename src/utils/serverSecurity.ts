@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { isIP } from "node:net";
 
 export interface ServerSessionPayload {
   uid: string;
@@ -184,15 +185,37 @@ export async function verifyAuthToken(
   };
 }
 
-export function resolveRateLimitKey(req: {
+export interface ClientIpRequest {
   ip?: string;
   socket?: { remoteAddress?: string };
+  cfConnectingIp?: string;
+}
+
+export function resolveClientIp(
+  req: ClientIpRequest,
+  useCloudflareClientIp = false
+): string {
+  if (useCloudflareClientIp) {
+    const cloudflareIp = req.cfConnectingIp?.trim() || "";
+    if (cloudflareIp && isIP(cloudflareIp)) return cloudflareIp;
+
+    // Fail closed to the proxy socket address rather than trusting a caller-supplied X-Forwarded-For value.
+    return req.socket?.remoteAddress || "unknown";
+  }
+
+  return req.ip || req.socket?.remoteAddress || "unknown";
+}
+
+export function resolveRateLimitKey(
+  req: ClientIpRequest & {
   user?: { uid?: string };
-}): string {
+  },
+  useCloudflareClientIp = false
+): string {
   if (req.user?.uid && typeof req.user.uid === "string" && req.user.uid.trim()) {
     return `user:${req.user.uid.trim()}`;
   }
-  const ip = req.ip || req.socket?.remoteAddress || "unknown";
+  const ip = resolveClientIp(req, useCloudflareClientIp);
   return `ip:${ip}`;
 }
 

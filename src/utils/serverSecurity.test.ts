@@ -6,6 +6,7 @@ import {
   formatSafeErrorMessage,
   isAllowedOrigin,
   isSelfRegistrableRole,
+  resolveClientIp,
   resolveRateLimitKey,
   sanitizePortalUrl,
   sanitizeProfileUpdateBody,
@@ -143,6 +144,31 @@ test("resolveRateLimitKey prioritizes authenticated user UID over IP address", (
   assert.equal(
     resolveRateLimitKey({ socket: { remoteAddress: "10.0.0.1" } }),
     "ip:10.0.0.1"
+  );
+});
+
+test("production rate-limit IP uses a valid Cloudflare client IP instead of spoofable forwarded IP", () => {
+  assert.equal(
+    resolveRateLimitKey(
+      {
+        ip: "198.51.100.10",
+        socket: { remoteAddress: "10.0.0.8" },
+        cfConnectingIp: "203.0.113.195",
+      },
+      true
+    ),
+    "ip:203.0.113.195"
+  );
+  assert.equal(
+    resolveClientIp(
+      {
+        ip: "198.51.100.10",
+        socket: { remoteAddress: "10.0.0.8" },
+        cfConnectingIp: "not-an-ip",
+      },
+      true
+    ),
+    "10.0.0.8"
   );
 });
 

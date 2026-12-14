@@ -26,6 +26,7 @@ import {
   formatSafeErrorMessage,
   isAllowedOrigin,
   isSelfRegistrableRole,
+  resolveClientIp,
   resolveRateLimitKey,
   sanitizePortalUrl,
   sanitizeProfileUpdateBody,
@@ -41,6 +42,7 @@ import {
 } from "./src/utils/serverSecurity.ts";
 import {
   createDbUser,
+  checkSharedAuthRateLimit,
   deleteChatSession,
   findUserByEmail,
   getChatQuotaStatus,
@@ -229,7 +231,19 @@ async function startServer() {
   const app = express();
   const isProd = process.env.NODE_ENV === "production";
 
-  app.set("trust proxy", isProd ? 1 : false);
+  // Do not trust caller-controlled X-Forwarded-* headers in Express.
+  app.set("trust proxy", false);
+
+  function requestClientIp(req: express.Request): string {
+    return resolveClientIp(
+      {
+        ip: req.ip,
+        socket: req.socket,
+        cfConnectingIp: req.get("cf-connecting-ip"),
+      },
+      isProd
+    );
+  }
   app.disable("x-powered-by");
   app.use((_req, res, next) => {
     res.setHeader("X-Content-Type-Options", "nosniff");
@@ -306,7 +320,12 @@ async function startServer() {
 
   app.use(express.json({ limit: "64kb" }));
 
-  const authRateLimiter = new SlidingWindowRateLimiter(25, 15 * 60 * 1000);
+  const AUTH_RATE_LIMIT_MAX = 25;
+  const AUTH_RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
+  const authRateLimiter = new SlidingWindowRateLimiter(
+    AUTH_RATE_LIMIT_MAX,
+    AUTH_RATE_LIMIT_WINDOW_MS
+  );
   const aiRateLimiter = new SlidingWindowRateLimiter(30, 60 * 1000);
   const dailyAiRateLimiter = new SlidingWindowRateLimiter(20, 24 * 60 * 60 * 1000);
   const apiRateLimiter = new SlidingWindowRateLimiter(60, 60 * 1000);
@@ -315,13 +334,15 @@ async function startServer() {
     limiter: SlidingWindowRateLimiter,
     errorMessage: string
   ): express.RequestHandler {
-    return (req, res, next) => {
+    return async (req, res, next) => {
       const clientKey = resolveRateLimitKey(
-        req as {
-          ip?: string;
-          socket?: { remoteAddress?: string };
-          user?: { uid?: string };
-        }
+        {
+          ip: req.ip,
+          socket: req.socket,
+          cfConnectingIp: req.get("cf-connecting-ip"),
+          user: (req as express.Request & { user?: { uid?: string } }).user,
+        },
+        isProd
       );
       const result = limiter.check(clientKey);
       if (!result.allowed) {
@@ -329,6 +350,28 @@ async function startServer() {
         res.status(429).json({ error: errorMessage });
         return;
       }
+
+      if (isProd && limiter === authRateLimiter) {
+        try {
+          const sharedResult = await checkSharedAuthRateLimit(
+            clientKey,
+            AUTH_RATE_LIMIT_MAX,
+            AUTH_RATE_LIMIT_WINDOW_MS
+          );
+          if (!sharedResult.allowed) {
+            res.setHeader("Retry-After", String(sharedResult.retryAfterSec));
+            res.status(429).json({ error: errorMessage });
+            return;
+          }
+        } catch (error) {
+          console.error("[security] Shared authentication rate limit unavailable:", error);
+          res.status(503).json({
+            error: "Authentication is temporarily unavailable. Please try again shortly.",
+          });
+          return;
+        }
+      }
+
       next();
     };
   }
@@ -420,7 +463,7 @@ async function startServer() {
           await recordAuditLog({
             email,
             eventType: "role_rejected",
-            ipAddress: req.ip,
+            ipAddress: requestClientIp(req),
             details: `Rejected self-registration for role: ${rawRole}`,
           });
           res.status(403).json({
@@ -438,7 +481,7 @@ async function startServer() {
         await recordAuditLog({
           email,
           eventType: "role_rejected",
-          ipAddress: req.ip,
+          ipAddress: requestClientIp(req),
           details: `Rejected self-registration for role: ${rawRole}`,
         });
         res.status(403).json({
@@ -521,7 +564,7 @@ async function startServer() {
         userId: dbRow.id,
         email: dbRow.email,
         eventType: "register",
-        ipAddress: req.ip,
+        ipAddress: requestClientIp(req),
         details: `Registered role=${role}`,
       });
 
@@ -574,7 +617,7 @@ async function startServer() {
           userId: found?.id ?? null,
           email,
           eventType: "login_failed",
-          ipAddress: req.ip,
+          ipAddress: requestClientIp(req),
           details: found ? "Google-only account password attempt" : "Unknown email",
         });
         res.status(401).json({
@@ -589,7 +632,7 @@ async function startServer() {
           userId: found.id,
           email: found.email,
           eventType: "login_failed",
-          ipAddress: req.ip,
+          ipAddress: requestClientIp(req),
           details: "Invalid password",
         });
         res.status(401).json({
@@ -608,7 +651,7 @@ async function startServer() {
         userId: found.id,
         email: found.email,
         eventType: "login",
-        ipAddress: req.ip,
+        ipAddress: requestClientIp(req),
         details: "Password login",
       });
 
@@ -844,7 +887,7 @@ async function startServer() {
         userId: updated.id,
         email: updated.email,
         eventType: "password_reset",
-        ipAddress: req.ip,
+        ipAddress: requestClientIp(req),
         details: "Password reset by email token",
       });
       res.json({ ok: true, message: "Your password has been reset. Please sign in." });
@@ -911,7 +954,7 @@ async function startServer() {
         userId: row.id,
         email: row.email,
         eventType: "sync_google",
-        ipAddress: req.ip,
+        ipAddress: requestClientIp(req),
         details: `Google sync role=${account.role}`,
       });
 
@@ -969,7 +1012,7 @@ async function startServer() {
         userId: updated.id,
         email: updated.email,
         eventType: "profile_update",
-        ipAddress: req.ip,
+        ipAddress: requestClientIp(req),
         details: `Updated fields: ${Object.keys(updates).join(", ") || "none"}`,
       });
 
