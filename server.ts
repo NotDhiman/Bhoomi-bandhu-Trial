@@ -2433,9 +2433,83 @@ Return valid JSON only with this exact shape:
 
   if (isProd) {
     const distDir = path.resolve(__dirname, "dist");
-    app.use(express.static(distDir));
-    app.get("*", (_req, res) => {
-      res.sendFile(path.join(distDir, "index.html"));
+    const indexTemplate = fs.readFileSync(path.join(distDir, "index.html"), "utf8");
+    // Route requests through the SEO-aware fallback so even `/` gets its
+    // canonical metadata and crawlable HTML before the client app hydrates.
+    app.use(express.static(distDir, { index: false }));
+    app.get("*", (req, res) => {
+      const siteOrigin = "https://bhoomibandhu.in";
+      const publicPages: Record<
+        string,
+        { title: string; description: string; heading: string }
+      > = {
+        "/": {
+          title: "BhoomiBandhu — A Trusted Friend for Every Indian Farmer",
+          description:
+            "BhoomiBandhu is a digital platform for Indian farmers, bringing government schemes, crop insurance, Kisan loans, crop guidance, and farmer support together in one place.",
+          heading: "BhoomiBandhu: support for every Indian farmer",
+        },
+        "/schemes": {
+          title: "Government Schemes for Farmers | BhoomiBandhu",
+          description:
+            "Explore central and state government schemes for farmers, including PM-KISAN, crop insurance, soil health, and irrigation support.",
+          heading: "Government schemes for farmers",
+        },
+        "/loans": {
+          title: "Agricultural Loans and Kisan Credit Card | BhoomiBandhu",
+          description:
+            "Explore agricultural financing information for Indian farmers, including Kisan Credit Card and crop loans.",
+          heading: "Agricultural loans and Kisan Credit Card information",
+        },
+        "/insurance": {
+          title: "Crop Insurance for Indian Farmers | BhoomiBandhu",
+          description:
+            "Learn about crop insurance options and agricultural protection resources for Indian farmers.",
+          heading: "Crop insurance resources for farmers",
+        },
+        "/wellbeing": {
+          title: "Farmer Well-Being Support | BhoomiBandhu",
+          description:
+            "Find farmer well-being resources, guided breathing exercises, and support information through BhoomiBandhu.",
+          heading: "Well-being resources for farmers",
+        },
+        "/help": {
+          title: "Farmer Help and Support | BhoomiBandhu",
+          description:
+            "Find help and support information for using BhoomiBandhu's farmer services.",
+          heading: "BhoomiBandhu help and farmer support",
+        },
+      };
+      const pathname = req.path.replace(/\/$/, "") || "/";
+      const page = publicPages[pathname];
+      const title = page?.title ?? "BhoomiBandhu";
+      const description =
+        page?.description ??
+        "BhoomiBandhu provides digital services and support for Indian farmers.";
+      const canonical = `${siteOrigin}${page ? pathname : "/"}`;
+      const escapeHtml = (value: string) => value
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/\"/g, "&quot;")
+        .replace(/'/g, "&#39;");
+
+      let html = indexTemplate
+        .replace(/<title>[\s\S]*?<\/title>/, `<title>${escapeHtml(title)}</title>`)
+        .replace(/<meta\s+name="description"[\s\S]*?\/>/, `<meta name="description" content="${escapeHtml(description)}" />`)
+        .replace(/<meta\s+name="robots"[^>]*\/>/, `<meta name="robots" content="${page ? "index, follow" : "noindex, nofollow"}" />`)
+        .replace(/<link\s+rel="canonical"[^>]*\/>/, `<link rel="canonical" href="${canonical}" />`)
+        .replace(/<meta\s+property="og:title"[\s\S]*?\/>/, `<meta property="og:title" content="${escapeHtml(title)}" />`)
+        .replace(/<meta\s+property="og:description"[\s\S]*?\/>/, `<meta property="og:description" content="${escapeHtml(description)}" />`)
+        .replace(/<meta\s+property="og:url"[^>]*\/>/, `<meta property="og:url" content="${canonical}" />`)
+        .replace(/<meta\s+name="twitter:title"[\s\S]*?\/>/, `<meta name="twitter:title" content="${escapeHtml(title)}" />`)
+        .replace(/<meta\s+name="twitter:description"[\s\S]*?\/>/, `<meta name="twitter:description" content="${escapeHtml(description)}" />`);
+
+      const fallback = page
+        ? `<main id="seo-fallback"><h1>${escapeHtml(page.heading)}</h1><p>${escapeHtml(page.description)}</p><nav aria-label="BhoomiBandhu services"><a href="/schemes">Farmer schemes</a> · <a href="/loans">Agricultural loans</a> · <a href="/insurance">Crop insurance</a> · <a href="/wellbeing">Farmer well-being</a> · <a href="/help">Help</a></nav></main>`
+        : "";
+      html = html.replace('<div id="root"></div>', `<div id="root">${fallback}</div>`);
+      res.type("html").send(html);
     });
   } else if (process.env.API_ONLY !== "1") {
     const { createServer: createViteServer } = await import("vite");

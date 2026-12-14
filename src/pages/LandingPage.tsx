@@ -70,9 +70,9 @@ const SERVICES: Array<{
 
 export function LandingPage() {
   usePageMeta({
-    title: "BhoomiBandhu — A Trusted Friend for Every Farmer",
+    title: "BhoomiBandhu — A Trusted Friend for Every Indian Farmer",
     description:
-      "BhoomiBandhu helps Indian farmers access government schemes, crop insurance, warehouse booking, Kisan loans, crop advice, and mental well-being support — all in your regional language.",
+      "BhoomiBandhu is a digital platform for Indian farmers, bringing government schemes, crop insurance, Kisan loans, crop guidance, and farmer support together in one place.",
     canonicalPath: "/",
   });
 
