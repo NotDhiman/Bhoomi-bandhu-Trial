@@ -187,7 +187,6 @@ export async function initDatabase(): Promise<boolean> {
   return initializedPromise;
 }
 
-export async function findUserByEmail(email: string): Promise<DbUserRow | null> {
 let authRateLimitCleanupCounter = 0;
 
 export async function checkSharedAuthRateLimit(
@@ -269,6 +268,7 @@ export async function checkSharedAuthRateLimit(
 }
 
   const sql = getSql();
+export async function findUserByEmail(email: string): Promise<DbUserRow | null> {
   if (!sql) return null;
   await initDatabase();
   const rows = await sql<DbUserRow[]>`
